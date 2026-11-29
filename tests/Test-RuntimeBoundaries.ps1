@@ -73,7 +73,7 @@ if (-not $DotNetPath)
             finally { $versionProcess.Dispose() }
         }
     }
-    if (-not $DotNetPath) { throw 'A .NET SDK 10 or later was not found.' }
+    if (-not $DotNetPath) { throw 'A .NET SDK that satisfies global.json was not found.' }
 }
 $DotNetPath = [IO.Path]::GetFullPath($DotNetPath)
 if (-not [IO.File]::Exists($DotNetPath) -or [IO.Path]::GetFileName($DotNetPath) -ine 'dotnet.exe')
