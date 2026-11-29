@@ -146,7 +146,7 @@ would break the running product, and a control that cannot stay on is worse than
 ## Verification gates
 
 - Strict Release rebuild with current .NET analyzers, all security rules enabled, and warnings treated as errors.
-- Restore the application with its checked-in lock file and repository NuGet configuration. Unexpected dependency changes or content hashes must fail locked restore. Check upstream security advisories as well as the NuGet audit, which can lag newly published findings; neither proves parser correctness or SDK/runtime provenance.
+- Restore the application with its checked-in lock file and repository NuGet configuration. Locked restore fails when a package reference or its requested version range no longer matches the lock file (NU1004) and when a package's content differs from the recorded `contentHash` (NU1403). It does not reject an edit that changes only a lock entry's `resolved` version. In a 2026-11-29 probe, changing OpenMcdf's `resolved` from 3.4.0 to 3.3.0 restored with exit 0 and left OpenMcdf out of the restored graph; the Release build then failed. Check upstream security advisories as well as the NuGet audit, which can lag newly published findings; neither proves parser correctness or SDK/runtime provenance.
 - Dependency audit must report no advisory at any severity, direct or transitive.
 - Runtime `--security-status` result must be `enforced=true` with every required control present, and must
   print one `control=… tier=… state=…` line per control for independent review.
