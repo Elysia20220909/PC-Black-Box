@@ -40,5 +40,7 @@ SDK used for the build. Check the product `deps.json` of the build actually dist
   for 2.2.0.48161. The DLL ships through the SDK package, so this does not set aside the package's terms.
 
 Microsoft's [Windows SDK REDIST list](https://learn.microsoft.com/en-us/legal/windows-sdk/redist#microsoftwindowssdknetref)
-names these two DLLs. Being listed is not redistribution clearance: SDK recipient agreement remains
-unresolved. See [usage and distribution status](docs/distribution-status.md).
+(updated 2024-10-21) covers the files included in the Microsoft.Windows.SDK.NET.Ref package and
+enumerates these two DLL names under `lib/net6.0` and `lib/net8.0`. Package 10.0.17763.87 carries them
+only under `lib/net9.0`, and those copies are not enumerated. Being listed is not redistribution
+clearance: SDK recipient agreement remains unresolved. See [usage and distribution status](docs/distribution-status.md).
