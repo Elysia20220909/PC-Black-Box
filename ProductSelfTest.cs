@@ -300,9 +300,18 @@ internal static partial class ProductSelfTest
         var old = new System.Version(10, 0, 3);
         string english = RuntimePatchFloor.BuildRefusalMessage(old, japanese: false);
         string japanese = RuntimePatchFloor.BuildRefusalMessage(old, japanese: true);
+        var otherMajor = new System.Version(11, 0, 0);
+        string englishMajor = RuntimePatchFloor.BuildRefusalMessage(otherMajor, japanese: false);
+        string japaneseMajor = RuntimePatchFloor.BuildRefusalMessage(otherMajor, japanese: true);
         return english.Contains("10.0.3", StringComparison.Ordinal) && english.Contains("10.0.15", StringComparison.Ordinal) &&
             japanese.Contains("10.0.3", StringComparison.Ordinal) && japanese.Contains("10.0.15", StringComparison.Ordinal) &&
             japanese.Contains("更新", StringComparison.Ordinal) &&
+            !english.Contains("DOTNET_ROLL_FORWARD", StringComparison.Ordinal) &&
+            !japanese.Contains("DOTNET_ROLL_FORWARD", StringComparison.Ordinal) &&
+            englishMajor.Contains("11.0.0", StringComparison.Ordinal) && englishMajor.Contains("10.0.15", StringComparison.Ordinal) &&
+            japaneseMajor.Contains("11.0.0", StringComparison.Ordinal) && japaneseMajor.Contains("10.0.15", StringComparison.Ordinal) &&
+            englishMajor.Contains("DOTNET_ROLL_FORWARD", StringComparison.Ordinal) &&
+            japaneseMajor.Contains("DOTNET_ROLL_FORWARD", StringComparison.Ordinal) &&
             RuntimePatchFloor.SafeRefusalLine(old).Equals(
                 "PC_BLACK_BOX_RUNTIME_FLOOR version=10.0.3 minimum=10.0.15 refusing=true", StringComparison.Ordinal);
     }

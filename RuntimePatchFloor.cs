@@ -35,10 +35,24 @@ internal static class RuntimePatchFloor
     internal static string SafeRefusalLine(Version runtime) =>
         $"PC_BLACK_BOX_RUNTIME_FLOOR version={runtime} minimum={Minimum} refusing=true";
 
-    /// <summary>Says what to install instead, in the operator's language.</summary>
-    internal static string BuildRefusalMessage(Version runtime, bool japanese) => japanese
-        ? $"この PC で選ばれた .NET ランタイム（{runtime}）は、セキュリティ修正を確認できる範囲にないため、ファイルを調べずに終了します。" +
-          $"{Environment.NewLine}{Environment.NewLine}.NET 10 Desktop Runtime を {Minimum} 以降に更新してから、起動し直してください。"
-        : $"The .NET runtime selected on this PC ({runtime}) is outside the range whose security fixes are confirmed. PC Black Box will close without inspecting any files." +
-          $"{Environment.NewLine}{Environment.NewLine}Update the .NET 10 Desktop Runtime to {Minimum} or later, then start PC Black Box again.";
+    internal static string BuildRefusalMessage(Version runtime, bool japanese)
+    {
+        string reason = japanese
+            ? $"この PC で選ばれた .NET ランタイム（{runtime}）は、セキュリティ修正を確認できる範囲にないため、ファイルを調べずに終了します。"
+            : $"The .NET runtime selected on this PC ({runtime}) is outside the range whose security fixes are confirmed. PC Black Box will close without inspecting any files.";
+        string recovery;
+        if (runtime.Major == Minimum.Major)
+        {
+            recovery = japanese
+                ? $".NET 10 Desktop Runtime を {Minimum} 以降に更新してから、起動し直してください。"
+                : $"Update the .NET 10 Desktop Runtime to {Minimum} or later, then start PC Black Box again.";
+        }
+        else
+        {
+            recovery = japanese
+                ? $"x64 版 .NET 10 Desktop Runtime {Minimum} 以降がインストールされていることを確認してください。DOTNET_ROLL_FORWARD などの起動設定を確認し、.NET 10 が選ばれるようにしてから起動し直してください。"
+                : $"Make sure the x64 .NET 10 Desktop Runtime {Minimum} or later is installed. Check startup settings such as DOTNET_ROLL_FORWARD so the app selects .NET 10, then start it again.";
+        }
+        return reason + Environment.NewLine + Environment.NewLine + recovery;
+    }
 }

@@ -43,6 +43,7 @@ try
     $users = Get-LocalGroup -SID 'S-1-5-32-545'
     Add-LocalGroupMember -Group $users -Member $account
     [void](New-Item -ItemType Directory -Path $logDirectory)
+    & (Join-Path $PSScriptRoot 'Get-RuntimeFloorFixtures.ps1') -Destination (Join-Path $logDirectory 'runtime-floor')
     $acl = Get-Acl -LiteralPath $logDirectory
     $rule = [Security.AccessControl.FileSystemAccessRule]::new(
         $account.SID, 'Modify', 'ContainerInherit,ObjectInherit', 'None', 'Allow')

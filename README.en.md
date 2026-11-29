@@ -30,7 +30,7 @@ These instructions describe how to run the published preview. The ZIP bundles th
 ### Requirements
 
 - An x64 edition of [Windows supported by .NET 10](https://learn.microsoft.com/en-us/dotnet/core/install/windows#supported-versions). Windows 10 support is limited to the listed LTSC / Enterprise releases.
-- The [x64 .NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0), 10.0.15 or later. On an older 10.0.x or another major version, the application closes without inspecting files. The ZIP does not include the runtime. Running the application does not require the SDK.
+- Use the [x64 .NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0), version 10.0.15 or later in the 10.0.x series. The published `v0.14.0-preview.1` does not enforce this minimum. Before starting it, run the x64 `dotnet --list-runtimes` and check the installed version of `Microsoft.WindowsDesktop.App`. The ZIP does not include the runtime. Running the application does not require the SDK.
 - Run the application as a standard user. Elevated startup is refused.
 
 ### Verify before starting
@@ -58,6 +58,8 @@ Use `JA / EN` to switch languages. Settings remain in `%LOCALAPPDATA%\PCBlackBox
 The target and report are not sent automatically. Reports can nevertheless contain file names, origin hosts, hashes, and strings stored inside the target. Review them before sharing. Opening a copied lookup URL in a browser discloses the hash to the external service; clipboard history and synchronization also depend on Windows settings.
 
 ## Source and preview are different versions
+
+A build from this source exits before inspecting any files if the selected .NET runtime is below 10.0.15 or belongs to another major version.
 
 Keep batch output outside every input target. Saving over or inside any target, including a failed inspection, is rejected before an output or temporary file is created. Missing targets can still be reported outside their verifiable boundaries; ambiguous or unverifiable target paths stop the entire save.
 

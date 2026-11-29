@@ -30,7 +30,7 @@ StillLensは、PC Black Boxからの名称移行を準備しているWindows向�
 ### 必要な環境
 
 - [.NET 10がサポートするWindows](https://learn.microsoft.com/ja-jp/dotnet/core/install/windows#supported-versions)のx64環境。Windows 10は対象のLTSC / Enterprise版に限られます。
-- [x64版 .NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) の10.0.15以降。これより古い10.0.xや別のメジャー版では、ファイルを調べずに終了します。ZIPにはランタイムを含みません。実行だけならSDKは不要です。
+- [x64版 .NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) の10.0.15以降を使用してください。公開済みの `v0.14.0-preview.1` にはこの最低バージョンの自動チェックがありません。起動前に x64 版の `dotnet --list-runtimes` で `Microsoft.WindowsDesktop.App` の 10.0.15 以降の 10.0.x があることを確認してください。ZIPにはランタイムを含みません。実行だけならSDKは不要です。
 - アプリは通常権限で使用します。管理者としての起動は拒否されます。
 
 ### 確認してから起動する
@@ -58,6 +58,8 @@ StillLensは、PC Black Boxからの名称移行を準備しているWindows向�
 対象やレポートを自動送信しません。ただし、レポートにはファイル名、入手元ホスト、ハッシュ、対象内の文字列が含まれます。共有前に内容を確認してください。照会URLを別途ブラウザーで開けば、ハッシュが外部サービスへ送られます。クリップボード履歴や同期もWindowsの設定に従います。
 
 ## ソースとプレビューの違い
+
+このソースからビルドした版は、起動時に選ばれた .NET が 10.0.15 未満または別のメジャー版なら、ファイルの検査前に終了します。
 
 バッチの保存先は全入力対象の外にしてください。検査に失敗した対象も含め、対象そのものや配下への保存は、出力・一時ファイルを作る前に拒否します。存在しない対象でも親から保存境界を検証できれば外への保存は可能ですが、曖昧なパスや境界を検証できない対象がある場合は保存全体を停止します。
 
