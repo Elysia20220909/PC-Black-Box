@@ -52,6 +52,10 @@ This owner-provided address is published on main in [SUPPORT.md](../SUPPORT.md) 
 
 This table describes the published 0.13.0-preview.1, not main's dependency set. Its full texts are in the ZIP's `licenses/` directory and `THIRD-PARTY-NOTICES.txt`.
 
+2026-11-29に確認した公開済み0.14.0-preview.1のZIPは、OpenMcdf 3.4.0と、Microsoft.Windows.SDK.NET.Ref 10.0.17763.57由来の上表と同じ2つのSDK DLLを同梱しています。そのZIPの `THIRD-PARTY-NOTICES.md` はOpenMcdfだけを記載し、`licenses/` ディレクトリはありません。apphostの元パッケージの版は未確認です。現在のmainの記載は[THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)を参照してください。
+
+Checked on 2026-11-29: the published 0.14.0-preview.1 ZIP bundles OpenMcdf 3.4.0 and the same two SDK DLLs as the table, from Microsoft.Windows.SDK.NET.Ref 10.0.17763.57. Its `THIRD-PARTY-NOTICES.md` lists only OpenMcdf, and it has no `licenses/` directory. The apphost's source package version has not been verified. See [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) for main.
+
 | Component | 確認した由来・条件 / Verified origin and terms | Evidence |
 |---|---|---|
 | OpenMcdf.dll | OpenMcdf 3.3.0, MPL-2.0. Unmodified DLL; the notice identifies the corresponding build-commit source | [Exact source and license](https://github.com/openmcdf/openmcdf/tree/11b5d876cdebb472f1845dfa55e9e9b953aed65f) |
