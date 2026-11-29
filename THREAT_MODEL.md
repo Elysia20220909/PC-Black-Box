@@ -146,7 +146,10 @@ would break the running product, and a control that cannot stay on is worse than
 ## Verification gates
 
 - Strict Release rebuild with current .NET analyzers, all security rules enabled, and warnings treated as errors.
-- Restore the application with its checked-in lock file and repository NuGet configuration. Unexpected dependency changes or content hashes must fail locked restore. Check upstream security advisories as well as the NuGet audit, which can lag newly published findings; neither proves parser correctness or SDK/runtime provenance.
+- Restore the application with its checked-in lock file and repository NuGet configuration. Unexpected dependency changes or content hashes must fail locked restore or the lock check that follows it. Locked restore alone accepts an edited `resolved` version, so `tests/Test-LockIntegrity.ps1` requires each project's lock file, `obj/project.assets.json` and the extracted package's `.nupkg.metadata` to agree on package, version and content hash, and every resolved version to satisfy its requested range. Check upstream security advisories as well as the NuGet audit, which can lag newly published findings; neither proves parser correctness or SDK/runtime provenance.
+- Targeting and apphost packs are outside the lock file. `tests/Test-PackIntegrity.ps1` compares every pack NuGet downloaded or MSBuild resolved with `tests/pack-manifest.json` (version, `.nupkg` SHA-512 and content hash). A pack the SDK supplies from its own `packs` folder can be checked only for version and location; it is reported as `source=sdk-packs` and trusted as part of the SDK installation.
+- Both integrity scripts first reject tampered copies or synthetic fixtures, so a checker that stopped rejecting fails before its verdict on the real files counts.
+- Two builds of the committed HEAD with `-p:DebugType=none`, from archive copies at different paths given the same `-p:SourceRevisionId`, must produce a byte-identical `PC Black Box.dll` (`tests/Test-ReproducibleBuild.ps1`). This shows a deterministic build with one SDK on one runner, not that another machine's build matches.
 - Dependency audit must report no advisory at any severity, direct or transitive.
 - Runtime `--security-status` result must be `enforced=true` with every required control present, and must
   print one `control=… tier=… state=…` line per control for independent review.
@@ -155,7 +158,7 @@ would break the running product, and a control that cannot stay on is worse than
   Verification JSON schema 2 records these observations separately from the build SDK and fails if
   metadata is absent, duplicated, malformed, or differs between stages. Values describe the product
   process, not the OS, installed runtime inventory, WPF package, build host, or network-guard probe.
-  `tests/Test-VerificationRuntime.ps1` must preserve strict parsing, mismatch rejection, and the
+  `tests/Test-VerificationRuntime.ps1`, which Windows CI runs, must preserve strict parsing, mismatch rejection, and the
   exclusion of arbitrary output from recorded metadata and errors when this contract changes.
 - An elevated launch must be refused before inspection, with `PC_BLACK_BOX_ELEVATION elevated=true
   refusing=true` on the command line and a non-zero exit code, while the posture it prints still reports

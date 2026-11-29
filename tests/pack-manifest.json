@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "packs": [
+    {
+      "id": "Microsoft.AspNetCore.App.Ref",
+      "version": "10.0.15",
+      "nupkgSha512": "scmS5owAPL7EYn5egcNtAU4AbuMFmOCkpf26W9m2GRgosPd6bL1KurB4jRADbfc0jOeBjuII6oxK3/EnOUBstA==",
+      "contentHash": "jNxZtliKNuZPCM+6YvNMZhMAe96AIWT4voG3zAzT4x3Ua/byk4d0NRWdYhXzV/+ztU9vSLxXZcHqAN57xRp8gg=="
+    },
+    {
+      "id": "Microsoft.NETCore.App.Host.win-x64",
+      "version": "10.0.15",
+      "nupkgSha512": "V8gSxJdJ3p167B4PbNNJyTckE89iv74T4adJmX1V3d+Ko8HmXVLZxCoYJeNjO5mER9wmG83OVoFzKGGwPe772A==",
+      "contentHash": "0V8Y4723H7JCI61sq+tOxSRGceDs2MTMZw4H4L+gBJiX92Db5DohcqYugYEqpoqdPYEeBxrfirlx1ji7kDIX3Q=="
+    },
+    {
+      "id": "Microsoft.NETCore.App.Ref",
+      "version": "10.0.15",
+      "nupkgSha512": "fS+R/OlE7AEqsnQ5FzHYUAR5dw4l3jF4eXpmk8dCCas0BFRd4LNlpzZ4BYcLoOOY3IM7JuEoF/1gwdgr8rfF8Q==",
+      "contentHash": "tGOGtjwaz0e8k6bSqEricw+JtIm3rEI1iejj7IAMVllfNKPAEVOO/0bikYwrmpPQM8eaWRMB9TW9Sq0bqYD3mw=="
+    },
+    {
+      "id": "Microsoft.Windows.SDK.NET.Ref",
+      "version": "10.0.17763.87",
+      "nupkgSha512": "vA5EexQeyas3O4vmpjWst3gHLb8EaXHZgFVgiIh0olUGvIFkGZOJbT8rkfcvwlnXX6a856YwGGWsF5SeuWTmtg==",
+      "contentHash": "V/9hDXhN/AHn0jq+Pxy7BpOHVqjqASGA4rH8pfneZz+QNQwHLad+0CJKIJrNbtMy+xH6VaRpXTACOyZfXZAssg=="
+    },
+    {
+      "id": "Microsoft.WindowsDesktop.App.Ref",
+      "version": "10.0.15",
+      "nupkgSha512": "McxOtZpqq/g2DqUdrdyaMP0+cDP0tmKAJu4UvGMK2fsP/Vt+TiSilmJS9Zux1nsddbbsDt9wGYH+ey8+L8A8lQ==",
+      "contentHash": "/78k1To7zLnTjJx7OMMBKYYxQp3I7lm06TMiKL6p8b2AnIewEQo6o8UBIaZYLCCP7MmxXK5hrp9i+dG4L8+Gbg=="
+    }
+  ]
+}

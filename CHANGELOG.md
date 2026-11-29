@@ -4,6 +4,7 @@
 
 - Refused to start on a .NET runtime below 10.0.15 or outside the .NET 10 line. The runtimeconfig still names 10.0.0, so an unserviced runtime could otherwise run the parser without its published security fixes. The window shows the found and required versions, and the command-line modes print `PC_BLACK_BOX_RUNTIME_FLOOR version=<found> minimum=10.0.15 refusing=true` and exit with 1.
 - Corrected the README and CONTRIBUTING to the .NET 11 SDK that `global.json` requires.
+- Added supply-chain gates to the Windows CI. Locked restore accepted a lock file whose `resolved` version alone was edited; `tests/Test-LockIntegrity.ps1` now fails when a lock entry disagrees with the restored assets in version or content hash, or resolves outside its requested range. `tests/Test-PackIntegrity.ps1` pins the targeting and apphost packs, which the lock file does not cover, to `tests/pack-manifest.json`. `tests/Test-ReproducibleBuild.ps1` builds HEAD twice at different paths with `-p:DebugType=none` and requires an identical `PC Black Box.dll`. CI now also runs `tests/Test-VerificationRuntime.ps1`.
 
 ## 0.14.0-preview.1 — 2026-11-15
 
