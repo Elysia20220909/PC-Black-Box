@@ -63,7 +63,7 @@ StillLensは、PC Black Boxからの名称移行を準備しているWindows向�
 
 バッチの保存先は全入力対象の外にしてください。検査に失敗した対象も含め、対象そのものや配下への保存は、出力・一時ファイルを作る前に拒否します。存在しない対象でも親から保存境界を検証できれば外への保存は可能ですが、曖昧なパスや境界を検証できない対象がある場合は保存全体を停止します。
 
-現在のバッチJSONは `pc-black-box-batch-report-v4` です。各ファイルの項目と対象ごとの調査範囲の集計は、単一対象のJSONと同じ内容です。`summary.overallRisk` を廃止し、完了状況を含む `overallAssessment`、`overallCompleteness`、`incompleteTargets` に置き換えました。終了コードは、0が全対象の完了、1がレポート未保存、2がレポートを保存したものの未完了の対象ありです。`--file-list` と `--output` は各1回だけ指定できます。`--file-list` はローカルドライブ上の1MiB・1,000件までで、UNCパスとreparse pointは拒否します。v2までに対象の絶対パスを出力していた `targets[].path` は削除済みです。`targets[].target` は表示名、`targets[].result.files[].path` は対象内の相対パスです。同名対象は入力順で対応付け、空の名前やドライブルートは `target` と表示します。v1の `path` を読む外部ツールは更新が必要です。対象内の証拠文字列に含まれるパスや個人情報は残るため、レポート全体を匿名化する機能ではありません。
+現在のバッチJSONは `pc-black-box-batch-report-v4` です。各ファイルの項目と対象ごとの調査範囲の集計は、単一対象のJSONと同じ内容です。`summary.overallRisk` を廃止し、完了状況を含む `overallAssessment`、`overallCompleteness`、`incompleteTargets` に置き換えました。終了コードは、0が全対象の完了、1がレポート未保存、2がレポートを保存したものの未完了の対象ありです。`--file-list` と `--output` は各1回だけ指定できます。`--file-list` はローカルドライブ上の1MiB・1,000件までで、UNCパスとreparse pointは拒否します。v1で対象の絶対パスを出力していた `targets[].path` は、v2で削除済みです。`targets[].target` は表示名、`targets[].result.files[].path` は対象内の相対パスです。同名対象は入力順で対応付け、空の名前やドライブルートは `target` と表示します。v1の `path` を読む外部ツールは更新が必要です。対象内の証拠文字列に含まれるパスや個人情報は残るため、レポート全体を匿名化する機能ではありません。
 
 この作業版では、現行mainのバッチCLI・シャドウスタック診断とGUIなし検証を維持し、プレビューのOLE内部解析を選択して移植しています。OpenMcdfは修正版3.4.0に固定しています。VBA本体やMSIテーブルの意味は解読せず、該当する構造は未完了と表示します。以下は過去の版の対応表です。現在の制限は[脅威モデル](THREAT_MODEL.md)、依存の出所は[第三者コンポーネント](THIRD-PARTY-NOTICES.md)を参照してください。
 
@@ -88,7 +88,7 @@ dotnet restore .\Destiny2BlackBox.csproj
 dotnet build .\Destiny2BlackBox.csproj -c Release --no-restore
 ~~~
 
-非公開リポジトリの取得にはアクセス権と既存のGitHub認証が必要です。`dotnet restore`は依存関係の取得と脆弱性情報の確認に通信します。アプリによる対象ファイルのアップロードとは別です。
+リポジトリは公開されているため、取得にGitHubの認証は不要です。`dotnet restore`は依存関係の取得と脆弱性情報の確認に通信します。アプリによる対象ファイルのアップロードとは別です。
 
 検証とCLIレポート生成は、[変更提案の手順](CONTRIBUTING.md)と[開発・検証リファレンス](docs/reference-main.md#開発と検証)にまとめています。リファレンスは記載された過去のコミットに対応するため、現在の検証手順と境界は変更提案の手順を確認してください。ローカルビルドは配布物やインストール済みアプリを置き換えません。
 
@@ -98,7 +98,7 @@ dotnet build .\Destiny2BlackBox.csproj -c Release --no-restore
 
 試用・一般の不具合の連絡先: [ChloeFlora23047120947120@protonmail.com](mailto:ChloeFlora23047120947120@protonmail.com)。初回はバージョン、Windowsの版、症状と再現手順だけを送り、実際の調査対象、未編集のレポート、認証情報、個人パスは添付しないでください。メールの到達性は未確認で、返信時期は保証しません。
 
-2026-09-10の再確認時点では、[Discussions](https://github.com/Elysia20220909/PC-Black-Box/discussions)が有効です。使い方などの一般的な質問に利用できます。IssuesとGitHubの非公開脆弱性報告機能は無効のままです。脆弱性や機密情報はDiscussionsを含む公開の場所へ投稿せず、[SECURITY.md](SECURITY.md)に従い、詳細を送る前に安全な受け渡し方法を確認してください。
+2026-11-29の再確認時点では、[Discussions](https://github.com/Elysia20220909/PC-Black-Box/discussions)とGitHubの非公開脆弱性報告機能が有効で、Issuesは無効です。Discussionsは使い方などの一般的な質問に利用できます。脆弱性や機密情報はDiscussionsを含む公開の場所へ投稿せず、[SECURITY.md](SECURITY.md)に従い、[Report a vulnerability](https://github.com/Elysia20220909/PC-Black-Box/security/advisories/new)から非公開で報告してください。
 
 - [行動規範](CODE_OF_CONDUCT.md) / [相談と報告](SUPPORT.md)
 - [利用・配布条件の確認状況](docs/distribution-status.md)

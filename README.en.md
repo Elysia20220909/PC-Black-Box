@@ -88,7 +88,7 @@ dotnet restore .\Destiny2BlackBox.csproj
 dotnet build .\Destiny2BlackBox.csproj -c Release --no-restore
 ~~~
 
-Cloning the private repository requires access and existing GitHub authentication. `dotnet restore` uses the network for dependencies and vulnerability information; this is separate from the application's no-upload handling of inspected files.
+The repository is public, so cloning it does not require GitHub authentication. `dotnet restore` uses the network for dependencies and vulnerability information; this is separate from the application's no-upload handling of inspected files.
 
 See [contribution guidance](CONTRIBUTING.md) for current verification and CLI reports. The [development reference](docs/reference-main.en.md#development-and-verification) describes the historical revision and its older GUI-based boundary test. The current boundary test is headless. A local build does not replace a published artifact or an installed application.
 
@@ -98,7 +98,7 @@ The one-command verification JSON (schema 2) separates the build SDK from the nu
 
 Contact for trials and general bugs: [ChloeFlora23047120947120@protonmail.com](mailto:ChloeFlora23047120947120@protonmail.com). In the first message, send only the application version, Windows version, symptoms, and reproduction steps. Do not attach inspected files, raw reports, credentials, or personal paths. Mailbox delivery has not been verified, and no response time is guaranteed.
 
-Rechecked on 2026-09-10: [Discussions](https://github.com/Elysia20220909/PC-Black-Box/discussions) is enabled for general usage questions. Issues and GitHub private vulnerability reporting remain disabled. Do not post vulnerabilities or sensitive information in public channels, including Discussions. Follow [SECURITY.md](SECURITY.md) and confirm a secure transfer method before sending details.
+Rechecked on 2026-11-29: [Discussions](https://github.com/Elysia20220909/PC-Black-Box/discussions) and GitHub private vulnerability reporting are enabled; Issues remains disabled. Discussions is for general usage questions. Do not post vulnerabilities or sensitive information in public channels, including Discussions. Follow [SECURITY.md](SECURITY.md) and report privately through [Report a vulnerability](https://github.com/Elysia20220909/PC-Black-Box/security/advisories/new).
 
 - [Code of conduct](CODE_OF_CONDUCT.md) / [Support and reporting](SUPPORT.md)
 - [Usage and distribution status](docs/distribution-status.md)
