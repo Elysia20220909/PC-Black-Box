@@ -67,6 +67,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet build tests/RuntimeBoundaryProbe/RuntimeBoundaryProbe.csproj -c Release --no-restore --no-incremental -p:UseSharedCompilation=false
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # Analyze only uploads the results; it does not fail the job when CodeQL finds alerts, so a
+      # green job is not a clean scan. Making this job a required check would not block a merge on
+      # alerts either. Only a code_scanning rule in the branch ruleset gates on them.
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}
