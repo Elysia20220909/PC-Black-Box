@@ -15,8 +15,10 @@ $ErrorActionPreference = 'Stop'
 # Limits: a pack the SDK supplies from <dotnet root>\packs has no .nupkg or NuGet hash, and its installer
 # layout differs from the package, so it cannot be compared with the manifest hashes. The gate checks its
 # version and that it sits in the packs folder of the dotnet that runs the build, and reports it as
-# source=sdk-packs; its integrity rests on that SDK installation, which also supplies the compiler. Files
-# extracted beside a verified .nupkg are not hashed again; NuGet extracted them from that package.
+# source=sdk-packs; its integrity rests on that SDK installation, which also supplies the compiler. MSBuild
+# reports no NuGet id or version for an apphost taken from that folder, so the gate derives them from the
+# runtime identifier and the directory name and still requires the exact <root>\<id>\<version> location.
+# Files extracted beside a verified .nupkg are not hashed again; NuGet extracted them from that package.
 
 $repositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $manifestPath = Join-Path $PSScriptRoot 'pack-manifest.json'
@@ -146,6 +148,30 @@ function Assert-PackSet {
     return , @($rows)
 }
 
+function ConvertTo-ResolvedPack {
+    param([Parameter(Mandatory)][string] $ItemType, [AllowNull()] $Item)
+
+    if ($Item -isnot [Collections.IDictionary]) { throw 'pack-query-invalid' }
+    $metadata = { param([string] $Name) if ($Item.Contains($Name) -and $Item[$Name] -is [string] -and $Item[$Name].Length -gt 0) { $Item[$Name] } }
+    $directory = & $metadata 'PackageDirectory'
+    $id = & $metadata 'NuGetPackageId'
+    $version = & $metadata 'NuGetPackageVersion'
+    if ($null -eq $directory) { throw 'pack-query-invalid' }
+    if ($ItemType -ceq 'ResolvedAppHostPack' -and $null -eq $id -and $null -eq $version)
+    {
+        # The SDK leaves NuGet metadata off an apphost it takes from its own packs folder. The id then
+        # follows from the runtime identifier and the version from the directory name; Assert-PackSet
+        # requires the directory to be exactly <packs root or NuGet folder>\<id>\<version>.
+        $runtimeIdentifier = & $metadata 'RuntimeIdentifier'
+        # A missing value is tested on its own: an empty left operand makes -cnotmatch return nothing.
+        if ($null -eq $runtimeIdentifier -or $runtimeIdentifier -cnotmatch '^[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*$') { throw 'pack-query-invalid' }
+        $id = 'Microsoft.NETCore.App.Host.' + $runtimeIdentifier
+        $version = [IO.Path]::GetFileName([IO.Path]::TrimEndingDirectorySeparator($directory))
+    }
+    if ($null -eq $id -or $null -eq $version) { throw 'pack-query-invalid' }
+    return @{ Id = $id; Version = $version; Directory = $directory }
+}
+
 function Get-AlteredHash {
     param([Parameter(Mandatory)][string] $Hash)
 
@@ -174,8 +200,9 @@ function Invoke-RejectionSelfTest {
     try
     {
         # A synthetic package folder laid out as NuGet extracts one, and a synthetic SDK packs folder.
+        $hostId = 'Microsoft.NETCore.App.Host.win-x64'
         $nugetDirectory = Join-Path $nugetRoot 'fixture.pack.ref\1.2.3'
-        $sdkDirectory = Join-Path $sdkPacks 'Fixture.Host.win-x64\1.2.3'
+        $sdkDirectory = Join-Path $sdkPacks "$hostId\1.2.3"
         [void][IO.Directory]::CreateDirectory($nugetDirectory)
         [void][IO.Directory]::CreateDirectory($sdkDirectory)
         $nupkgPath = Join-Path $nugetDirectory 'fixture.pack.ref.1.2.3.nupkg'
@@ -194,12 +221,18 @@ function Invoke-RejectionSelfTest {
         function New-Manifest {
             return [Collections.ArrayList]@(
                 [ordered]@{ id = 'Fixture.Pack.Ref'; version = '1.2.3'; nupkgSha512 = $sha512; contentHash = $contentHash },
-                [ordered]@{ id = 'Fixture.Host.win-x64'; version = '1.2.3'; nupkgSha512 = $sha512; contentHash = $contentHash }
+                [ordered]@{ id = $hostId; version = '1.2.3'; nupkgSha512 = $sha512; contentHash = $contentHash }
             )
         }
+        # Item shapes as MSBuild reports them: a targeting pack carries its NuGet id and version, while
+        # an apphost the SDK takes from its own packs folder has only a directory and a runtime identifier.
+        function New-AppHostItem {
+            param([string] $Directory, [string] $RuntimeIdentifier = 'win-x64')
+            return @{ Identity = 'AppHost'; PackageDirectory = $Directory; RuntimeIdentifier = $RuntimeIdentifier; PathInPackage = 'runtimes\win-x64\native\apphost.exe' }
+        }
         $download = @{ Id = 'Fixture.Pack.Ref'; Range = '[1.2.3, 1.2.3]' }
-        $fromNuGet = @{ Id = 'Fixture.Pack.Ref'; Version = '1.2.3'; Directory = $nugetDirectory }
-        $fromSdk = @{ Id = 'Fixture.Host.win-x64'; Version = '1.2.3'; Directory = $sdkDirectory }
+        $fromNuGet = ConvertTo-ResolvedPack 'ResolvedTargetingPack' @{ Identity = 'Fixture.Pack'; NuGetPackageId = 'Fixture.Pack.Ref'; NuGetPackageVersion = '1.2.3'; PackageDirectory = $nugetDirectory }
+        $fromSdk = ConvertTo-ResolvedPack 'ResolvedAppHostPack' (New-AppHostItem $sdkDirectory)
 
         function Invoke-Case {
             param([Collections.IList] $Manifest, [object[]] $Downloads, [object[]] $Resolved, [string] $Reason)
@@ -209,7 +242,7 @@ function Invoke-RejectionSelfTest {
             {
                 $rows = Assert-PackSet $Manifest $Downloads $Resolved $nugetRoot $sdkPacks
                 $sources = @($rows | ForEach-Object { "$($_.id)=$($_.source)" }) -join ','
-                if ($sources -cne 'Fixture.Host.win-x64=sdk-packs,Fixture.Pack.Ref=nuget') { throw "pack-sources-wrong actual=$sources" }
+                if ($sources -cne "Fixture.Pack.Ref=nuget,$hostId=sdk-packs") { throw "pack-sources-wrong actual=$sources" }
             }
             Reset-Fixture
             $script:packSelfTestChecks++
@@ -242,12 +275,35 @@ function Invoke-RejectionSelfTest {
         Invoke-Case (New-Manifest) @(@{ Id = 'Fixture.Pack.Ref'; Range = '[1.2.4, 1.2.4]' }) @($fromNuGet, $fromSdk) 'pack-version-mismatch'
         Invoke-Case (New-Manifest) @(@{ Id = 'Fixture.Pack.Ref'; Range = '[1.2.3, )' }) @($fromNuGet, $fromSdk) 'pack-download-range-invalid'
         Invoke-Case (New-Manifest) @($download, @{ Id = 'Unlisted.Pack.Ref'; Range = '[1.0.0, 1.0.0]' }) @($fromNuGet, $fromSdk) 'pack-unexpected'
-        Invoke-Case (New-Manifest) @($download) @($fromNuGet, @{ Id = 'Fixture.Host.win-x64'; Version = '1.2.4'; Directory = $sdkDirectory }) 'pack-version-mismatch'
+        Invoke-Case (New-Manifest) @($download) @($fromNuGet, @{ Id = $hostId; Version = '1.2.4'; Directory = $sdkDirectory }) 'pack-version-mismatch'
         Invoke-Case (New-Manifest) @($download) @($fromNuGet, @{ Id = 'Unlisted.Host'; Version = '1.2.3'; Directory = $sdkDirectory }) 'pack-unexpected'
         # A pack resolved from anywhere other than the NuGet folder or the running SDK's packs folder.
-        $elsewhere = Join-Path $work 'elsewhere\Fixture.Host.win-x64\1.2.3'
-        Invoke-Case (New-Manifest) @($download) @($fromNuGet, @{ Id = 'Fixture.Host.win-x64'; Version = '1.2.3'; Directory = $elsewhere }) 'pack-source-unexpected'
-        Invoke-Case (New-Manifest) @($download) @($fromNuGet, @{ Id = 'Fixture.Host.win-x64'; Version = '1.2.3'; Directory = (Join-Path $sdkPacks '..\..\elsewhere\Fixture.Host.win-x64\1.2.3') }) 'pack-source-unexpected'
+        $elsewhere = Join-Path $work "elsewhere\$hostId\1.2.3"
+        Invoke-Case (New-Manifest) @($download) @($fromNuGet, @{ Id = $hostId; Version = '1.2.3'; Directory = $elsewhere }) 'pack-source-unexpected'
+        Invoke-Case (New-Manifest) @($download) @($fromNuGet, @{ Id = $hostId; Version = '1.2.3'; Directory = (Join-Path $sdkPacks "..\..\elsewhere\$hostId\1.2.3") }) 'pack-source-unexpected'
+
+        # An apphost item without NuGet metadata takes its id from the runtime identifier and its version
+        # from the directory name, so it must still sit at exactly <root>\<that id>\<that version>.
+        Invoke-Case (New-Manifest) @($download) @($fromNuGet, (ConvertTo-ResolvedPack 'ResolvedAppHostPack' (New-AppHostItem (Join-Path $sdkPacks "$hostId\1.2.4")))) 'pack-version-mismatch'
+        Invoke-Case (New-Manifest) @($download) @($fromNuGet, $fromSdk, (ConvertTo-ResolvedPack 'ResolvedAppHostPack' (New-AppHostItem (Join-Path $sdkPacks 'Fixture.Pack.Ref\1.2.3')))) 'pack-source-unexpected'
+        Invoke-Case (New-Manifest) @($download) @($fromNuGet, (ConvertTo-ResolvedPack 'ResolvedAppHostPack' (New-AppHostItem $elsewhere))) 'pack-source-unexpected'
+        Invoke-Case (New-Manifest) @($download) @($fromNuGet, (ConvertTo-ResolvedPack 'ResolvedAppHostPack' (New-AppHostItem $sdkDirectory 'win-arm64'))) 'pack-unexpected'
+        # The same item shape pointing into the NuGet folder is hash-checked like any NuGet pack.
+        Invoke-Case (New-Manifest) @($download) @($fromNuGet, (ConvertTo-ResolvedPack 'ResolvedAppHostPack' (New-AppHostItem (Join-Path $nugetRoot "$($hostId.ToLowerInvariant())\1.2.3")))) 'pack-nupkg-missing'
+        # Items the query cannot describe are refused rather than guessed.
+        foreach ($case in @(
+            @('ResolvedAppHostPack', @{ Identity = 'AppHost'; PackageDirectory = $sdkDirectory }),
+            @('ResolvedAppHostPack', (New-AppHostItem $sdkDirectory '..\win-x64')),
+            @('ResolvedAppHostPack', (New-AppHostItem $sdkDirectory '')),
+            @('ResolvedAppHostPack', @{ Identity = 'AppHost'; RuntimeIdentifier = 'win-x64' }),
+            @('ResolvedAppHostPack', @{ Identity = 'AppHost'; PackageDirectory = $sdkDirectory; RuntimeIdentifier = 'win-x64'; NuGetPackageId = $hostId }),
+            @('ResolvedTargetingPack', @{ Identity = 'Fixture.Pack'; PackageDirectory = $nugetDirectory }),
+            @('ResolvedTargetingPack', 'not-an-item')
+        ))
+        {
+            Assert-Rejected { ConvertTo-ResolvedPack $case[0] $case[1] } 'pack-query-invalid'
+            $script:packSelfTestChecks++
+        }
         # A listed pack that nothing uses any more means the manifest no longer describes the build.
         Invoke-Case (New-Manifest) @($download) @($fromNuGet) 'pack-manifest-stale'
 
@@ -352,12 +408,7 @@ foreach ($project in $projects)
     {
         $items = $result.Items[$itemType]
         if ($null -eq $items -or $items.Count -eq 0) { throw 'pack-query-invalid' }
-        foreach ($item in $items)
-        {
-            if ($item.NuGetPackageId -isnot [string] -or $item.NuGetPackageVersion -isnot [string] -or
-                $item.PackageDirectory -isnot [string] -or $item.PackageDirectory.Length -eq 0) { throw 'pack-query-invalid' }
-            $resolved.Add(@{ Id = $item.NuGetPackageId; Version = $item.NuGetPackageVersion; Directory = $item.PackageDirectory })
-        }
+        foreach ($item in $items) { $resolved.Add((ConvertTo-ResolvedPack $itemType $item)) }
     }
 }
 
