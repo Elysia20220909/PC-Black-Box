@@ -19,6 +19,14 @@ $assembly = Join-Path $repositoryRoot 'bin\Release\net10.0-windows10.0.17763.0\P
 
 & (Join-Path $PSScriptRoot 'Test-HostedAccountCleanup.ps1')
 
+if ($TemporaryDirectory)
+{
+    $fixtures = Join-Path $TemporaryDirectory 'runtime-floor'
+    & (Join-Path $PSScriptRoot 'Test-RuntimeFloor.ps1') -AssemblyPath $assembly `
+        -BelowFloorDotNet (Join-Path $fixtures '10.0.14\dotnet.exe') `
+        -AtFloorDotNet (Join-Path $fixtures '10.0.15\dotnet.exe')
+}
+
 function Invoke-CheckedProduct {
     param([Parameter(Mandatory)][string] $Mode)
     $output = @(& dotnet $assembly $Mode)

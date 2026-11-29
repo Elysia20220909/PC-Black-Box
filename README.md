@@ -30,7 +30,7 @@ StillLensは、PC Black Boxからの名称移行を準備しているWindows向�
 ### 必要な環境
 
 - [.NET 10がサポートするWindows](https://learn.microsoft.com/ja-jp/dotnet/core/install/windows#supported-versions)のx64環境。Windows 10は対象のLTSC / Enterprise版に限られます。
-- 更新済みの[x64版 .NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)。ZIPにはランタイムを含みません。実行だけならSDKは不要です。
+- [x64版 .NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) の10.0.15以降を使用してください。公開済みの `v0.14.0-preview.1` にはこの最低バージョンの自動チェックがありません。起動前に x64 版の `dotnet --list-runtimes` で `Microsoft.WindowsDesktop.App` の 10.0.15 以降の 10.0.x があることを確認してください。ZIPにはランタイムを含みません。実行だけならSDKは不要です。
 - アプリは通常権限で使用します。管理者としての起動は拒否されます。
 
 ### 確認してから起動する
@@ -59,6 +59,8 @@ StillLensは、PC Black Boxからの名称移行を準備しているWindows向�
 
 ## ソースとプレビューの違い
 
+このソースからビルドした版は、起動時に選ばれた .NET が 10.0.15 未満または別のメジャー版なら、ファイルの検査前に終了します。
+
 バッチの保存先は全入力対象の外にしてください。検査に失敗した対象も含め、対象そのものや配下への保存は、出力・一時ファイルを作る前に拒否します。存在しない対象でも親から保存境界を検証できれば外への保存は可能ですが、曖昧なパスや境界を検証できない対象がある場合は保存全体を停止します。
 
 現在のバッチJSONは `pc-black-box-batch-report-v4` です。各ファイルの項目と対象ごとの調査範囲の集計は、単一対象のJSONと同じ内容です。`summary.overallRisk` を廃止し、完了状況を含む `overallAssessment`、`overallCompleteness`、`incompleteTargets` に置き換えました。終了コードは、0が全対象の完了、1がレポート未保存、2がレポートを保存したものの未完了の対象ありです。`--file-list` と `--output` は各1回だけ指定できます。`--file-list` はローカルドライブ上の1MiB・1,000件までで、UNCパスとreparse pointは拒否します。v2までに対象の絶対パスを出力していた `targets[].path` は削除済みです。`targets[].target` は表示名、`targets[].result.files[].path` は対象内の相対パスです。同名対象は入力順で対応付け、空の名前やドライブルートは `target` と表示します。v1の `path` を読む外部ツールは更新が必要です。対象内の証拠文字列に含まれるパスや個人情報は残るため、レポート全体を匿名化する機能ではありません。
@@ -77,7 +79,7 @@ StillLensは、PC Black Boxからの名称移行を準備しているWindows向�
 
 ## 開発する人へ
 
-本体の利用・変更条件を確認したうえで、ソースと依存関係をレビューしてからビルドしてください。必要なのは[Git](https://git-scm.com/downloads)と[.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)です。次はmainを取得する手順で、公開済みプレビューを再現する手順ではありません。
+本体の利用・変更条件を確認したうえで、ソースと依存関係をレビューしてからビルドしてください。必要なのは[Git](https://git-scm.com/downloads)と[.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0)です（`global.json` で11.0.100以降のパッチを指定）。次はmainを取得する手順で、公開済みプレビューを再現する手順ではありません。
 
 ~~~powershell
 git clone --branch main https://github.com/Elysia20220909/PC-Black-Box.git
