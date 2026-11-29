@@ -37,6 +37,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet restore tests/RuntimeBoundaryProbe/RuntimeBoundaryProbe.csproj --locked-mode --force --configfile NuGet.Config
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Lock file and SDK pack integrity
+        run: |
+          # Locked restore accepts an edited "resolved" version, and targeting packs sit outside the lock.
+          ./tests/Test-LockIntegrity.ps1
+          ./tests/Test-PackIntegrity.ps1
       - name: Release builds with security analyzers
         run: |
           dotnet build Destiny2BlackBox.csproj -c Release --no-restore --no-incremental
@@ -48,6 +53,13 @@ jobs:
           dotnet format Destiny2BlackBox.csproj --verify-no-changes --no-restore
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet format tests/RuntimeBoundaryProbe/RuntimeBoundaryProbe.csproj --verify-no-changes --no-restore
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verification runtime metadata parser
+        run: ./tests/Test-VerificationRuntime.ps1
+      - name: Reproducible product build
+        run: |
+          # Two archive copies of HEAD outside the workspace, built as the release workflow builds.
+          ./tests/Test-ReproducibleBuild.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Headless runtime gates as a temporary standard user
         run: ./tests/Invoke-HostedRuntimeGates.ps1

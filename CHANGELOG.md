@@ -6,6 +6,7 @@
 - Corrected the README and CONTRIBUTING to the .NET 11 SDK that `global.json` requires.
 - Corrected documentation that no longer matched the repository: the README no longer calls the public repository private or private vulnerability reporting disabled, and the Japanese README now says `targets[].path` was removed in v2. SECURITY.md names batch JSON v4, the threat model states which lock-file changes locked restore rejects, the third-party notice now covers the bundled Windows SDK projection DLLs, the distribution status records what the published 0.14.0-preview.1 ZIP bundles, and the boundary test names the SDK that `global.json` requires.
 - Added CodeQL code scanning for the C# source and the workflow files on pull requests, pushes to `main`, and a weekly schedule. C# is extracted from the same locked restore and Release build as the source checks, and every action is pinned to a commit SHA.
+- Added supply-chain gates to the Windows CI. Locked restore accepted a lock file whose `resolved` version alone was edited; `tests/Test-LockIntegrity.ps1` now fails when a lock entry disagrees with the restored assets in version or content hash, or resolves outside its requested range. `tests/Test-PackIntegrity.ps1` pins the targeting and apphost packs, which the lock file does not cover, to `tests/pack-manifest.json`. `tests/Test-ReproducibleBuild.ps1` builds HEAD twice at different paths with `-p:DebugType=none` and requires an identical `PC Black Box.dll`. CI now also runs `tests/Test-VerificationRuntime.ps1`.
 
 ## 0.14.0-preview.1 — 2026-11-15
 
