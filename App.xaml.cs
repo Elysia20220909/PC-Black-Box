@@ -7,10 +7,8 @@ public partial class App : Application
 {
     protected override void OnStartup(StartupEventArgs e)
     {
-        bool commandLineReport = e.Args.Length >= 3 && e.Args[0].Equals("--report", StringComparison.OrdinalIgnoreCase);
-        bool commandLineSecurityStatus = e.Args.Length == 1 && e.Args[0].Equals("--security-status", StringComparison.OrdinalIgnoreCase);
-        bool commandLineSelfTest = e.Args.Length == 1 && e.Args[0].Equals("--self-test", StringComparison.OrdinalIgnoreCase);
-        bool commandLineMode = commandLineReport || commandLineSecurityStatus || commandLineSelfTest;
+        CommandLineMode mode = ParseCommandLineMode(e.Args);
+        bool commandLineMode = mode != CommandLineMode.Window;
 
         // Refused before the baseline is consulted, so an elevated operator reads why this was
         // declined instead of a generic verification failure. The posture still follows on the
@@ -31,8 +29,30 @@ public partial class App : Application
                     MessageBoxButton.OK,
                     MessageBoxImage.Error);
             }
-            Environment.ExitCode = 1;
-            Shutdown(1);
+            ExitWith(1);
+            return;
+        }
+
+        // Refused before any inspection mode can reach the parser. The runtime's native inflater is a
+        // trusted dependency only once servicing updates are applied, so an unserviced runtime is a
+        // reason to stop, not a warning to click through.
+        if (RuntimePatchFloor.IsCurrentRefused)
+        {
+            base.OnStartup(e);
+            Version runtime = Environment.Version;
+            if (commandLineMode)
+            {
+                try { Console.Error.WriteLine(RuntimePatchFloor.SafeRefusalLine(runtime)); } catch { }
+            }
+            else
+            {
+                MessageBox.Show(
+                    RuntimePatchFloor.BuildRefusalMessage(runtime, IsJapanese()),
+                    "PC Black Box",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+            ExitWith(1);
             return;
         }
 
@@ -52,50 +72,216 @@ public partial class App : Application
                     MessageBoxButton.OK,
                     MessageBoxImage.Error);
             }
-            Environment.ExitCode = 1;
-            Shutdown(1);
+            ExitWith(1);
             return;
         }
 
         base.OnStartup(e);
 
-        if (commandLineSecurityStatus)
+        switch (mode)
         {
-            WriteLines(Console.Out, posture);
-            Environment.ExitCode = 0;
-            Shutdown(0);
-            return;
+            case CommandLineMode.Window:
+                new MainWindow().Show();
+                break;
+            case CommandLineMode.BoundaryHost:
+                ExitWith(RunBoundaryTestHost(e.Args));
+                break;
+            case CommandLineMode.SecurityStatus:
+                WriteRuntimeStatus();
+                WriteLines(Console.Out, posture);
+                ExitWith(0);
+                break;
+            case CommandLineMode.SelfTest:
+                ExitWith(RunSelfTest());
+                break;
+            case CommandLineMode.Report:
+                ExitWith(RunReport(e.Args[1], e.Args[2]));
+                break;
+            case CommandLineMode.Batch:
+                ExitWith(RunBatch(e.Args));
+                break;
+            default:
+                // A mistyped command must not open a window that an unattended script then waits on.
+                try { Console.Error.WriteLine("PC_BLACK_BOX_USAGE invalid-arguments"); } catch { }
+                ExitWith(1);
+                break;
         }
+    }
 
-        if (commandLineSelfTest)
+    private void ExitWith(int exitCode)
+    {
+        Environment.ExitCode = exitCode;
+        Shutdown(exitCode);
+    }
+
+    internal enum CommandLineMode
+    {
+        Window,
+        Report,
+        SecurityStatus,
+        SelfTest,
+        Batch,
+        BoundaryHost,
+        Invalid
+    }
+
+    internal static CommandLineMode ParseCommandLineMode(IReadOnlyList<string> args)
+    {
+        if (args.Count == 0) return CommandLineMode.Window;
+        return args[0].ToLowerInvariant() switch
         {
-            ProductSelfTestResult result = ProductSelfTest.Run();
-            try { Console.Out.WriteLine(result.SafeStatusLine); } catch { }
-            Environment.ExitCode = result.Passed ? 0 : 1;
-            Shutdown(Environment.ExitCode);
-            return;
+            "--report" when args.Count == 3 => CommandLineMode.Report,
+            "--security-status" when args.Count == 1 => CommandLineMode.SecurityStatus,
+            "--self-test" when args.Count == 1 => CommandLineMode.SelfTest,
+            "--batch" => CommandLineMode.Batch,
+            "--runtime-boundary-test-host" => CommandLineMode.BoundaryHost,
+            _ => CommandLineMode.Invalid
+        };
+    }
+
+    private static int RunSelfTest()
+    {
+        WriteRuntimeStatus();
+        ProductSelfTestResult result = ProductSelfTest.Run();
+        try { Console.Out.WriteLine(result.SafeStatusLine); } catch { }
+        return result.Passed ? 0 : 1;
+    }
+
+    private static int RunReport(string target, string outputPath)
+    {
+        try
+        {
+            var inspector = new FileInspector();
+            ScanResult result = inspector.ScanAsync(target, null, CancellationToken.None).GetAwaiter().GetResult();
+            SafeReportWriter.Write(outputPath, ReportBuilder.Build(result, "en"), result, ".md", allowOverwrite: false);
+            return 0;
         }
-
-        if (commandLineReport)
+        catch
         {
-            try
+            try { Console.Error.WriteLine("Inspection failed safely. No report was written."); } catch { }
+            return 1;
+        }
+    }
+
+    private static int RunBatch(string[] args)
+    {
+        try
+        {
+            (string fileListPath, string outputPath) = ParseBatchArguments(args);
+
+            List<string> targets = BatchFileList.Read(fileListPath);
+            if (targets.Count == 0)
             {
-                var inspector = new FileInspector();
-                ScanResult result = inspector.ScanAsync(e.Args[1], null, CancellationToken.None).GetAwaiter().GetResult();
-                SafeReportWriter.Write(e.Args[2], ReportBuilder.Build(result, "en"), result, ".md", allowOverwrite: false);
-                Environment.ExitCode = 0;
-            }
-            catch
-            {
-                try { Console.Error.WriteLine("Inspection failed safely. No report was written."); } catch { }
-                Environment.ExitCode = 1;
+                throw new ArgumentException("The file list contains no inspection targets.");
             }
 
-            Shutdown(Environment.ExitCode);
-            return;
+            var inspector = new FileInspector();
+            var results = new List<ScanResult>();
+            foreach (string target in targets)
+            {
+                try
+                {
+                    results.Add(inspector.ScanAsync(target, null, CancellationToken.None).GetAwaiter().GetResult());
+                }
+                catch
+                {
+                    // 個別ターゲットの失敗はバッチ全体を止めず、次のターゲットへ進む。
+                    results.Add(new ScanResult
+                    {
+                        TargetPath = target,
+                        TargetName = Path.GetFileName(target),
+                        StartedAt = DateTime.Now,
+                        IsPartial = true,
+                        PartialReason = "Inspection failed safely; target was skipped."
+                    });
+                }
+            }
+
+            string json = ReportBuilder.BuildBatchJson(results, "en");
+            SafeReportWriter.WriteBatch(outputPath, json, targets, ".json", allowOverwrite: false);
+            return BatchExitCode(results);
+        }
+        catch
+        {
+            try { Console.Error.WriteLine("Batch inspection failed safely. No report was written."); } catch { }
+            return 1;
+        }
+    }
+
+    /// <summary>
+    /// Refuses a repeated option. Last-one-wins would let a command that names two lists or two outputs
+    /// inspect and write something other than what its reader sees first.
+    /// </summary>
+    internal static (string FileListPath, string OutputPath) ParseBatchArguments(IReadOnlyList<string> args)
+    {
+        string? fileListPath = null;
+        string? outputPath = null;
+        for (int i = 1; i < args.Count; i++)
+        {
+            bool hasValue = i + 1 < args.Count;
+            if (args[i].Equals("--file-list", StringComparison.OrdinalIgnoreCase) && hasValue && fileListPath is null)
+                fileListPath = args[++i];
+            else if (args[i].Equals("--output", StringComparison.OrdinalIgnoreCase) && hasValue && outputPath is null)
+                outputPath = args[++i];
+            else
+                throw new ArgumentException("--batch accepts --file-list and --output, once each.");
         }
 
-        new MainWindow().Show();
+        if (fileListPath is null || outputPath is null)
+        {
+            throw new ArgumentException("--batch requires --file-list and --output.");
+        }
+
+        return (fileListPath, outputPath);
+    }
+
+    /// <summary>Exit code for a batch whose report was written but which did not finish every target.</summary>
+    internal const int BatchIncompleteExitCode = 2;
+
+    /// <summary>
+    /// A script that reads only the exit code must not mistake an unfinished batch for a finished one.
+    /// Risk stays out of this code on purpose: it reports whether the inspection finished, not its verdict.
+    /// </summary>
+    internal static int BatchExitCode(IEnumerable<ScanResult> results) =>
+        results.Any(result => result.IsPartial) ? BatchIncompleteExitCode : 0;
+
+    // Only the test runner uses this bounded, redirected session. Reaching readiness requires the
+    // same elevation and required-posture checks as normal startup, before any window is created.
+    private static int RunBoundaryTestHost(string[] args)
+    {
+        try
+        {
+            if (args.Length != 1 || !Console.IsInputRedirected || !Console.IsOutputRedirected || !Console.IsErrorRedirected)
+            {
+                Console.Error.WriteLine("PC_BLACK_BOX_RUNTIME_BOUNDARY_HOST invalid-arguments-or-streams");
+                return 1;
+            }
+
+            Console.Out.WriteLine(RuntimeExecutionInfo.SafeStatusLine);
+            Console.Out.WriteLine("PC_BLACK_BOX_RUNTIME_BOUNDARY_HOST ready=true");
+            Console.Out.Flush();
+            // Console.In may wrap a synchronous reader, so its ReadLineAsync can block before
+            // returning a task. Keep the bounded wait separate from that read.
+            Task<string?> request = Task.Run(() => Console.In.ReadLine());
+            if (request.Wait(TimeSpan.FromSeconds(30)) && request.Result == "release")
+            {
+                return 0;
+            }
+
+            Console.Error.WriteLine("PC_BLACK_BOX_RUNTIME_BOUNDARY_HOST invalid-release-or-timeout");
+        }
+        catch
+        {
+            try { Console.Error.WriteLine("PC_BLACK_BOX_RUNTIME_BOUNDARY_HOST failed"); } catch { }
+        }
+
+        return 1;
+    }
+
+    private static void WriteRuntimeStatus()
+    {
+        try { Console.Out.WriteLine(RuntimeExecutionInfo.SafeStatusLine); } catch { }
+        // The verification runner rejects a missing line; never substitute an SDK or guessed value.
     }
 
     /// <summary>The operator's own language choice, read the way the main window reads it.</summary>

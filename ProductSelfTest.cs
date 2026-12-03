@@ -4,6 +4,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using OpenMcdf;
 
 namespace DestinyBlackBox;
 
@@ -12,7 +13,7 @@ internal sealed record ProductSelfTestResult(bool Passed, int Checks)
     public string SafeStatusLine => $"PC_BLACK_BOX_SELF_TEST passed={Passed.ToString().ToLowerInvariant()} checks={Checks}";
 }
 
-internal static class ProductSelfTest
+internal static partial class ProductSelfTest
 {
     public static ProductSelfTestResult Run()
     {
@@ -65,6 +66,8 @@ internal static class ProductSelfTest
             Require(ProcessObjectLockdown.VerifyDistinctTokenOwnerModel(), ref checks);
             Require(TestBaselineFailureMessage(), ref checks);
             Require(TestElevationRefusalMessage(), ref checks);
+            Require(TestRuntimePatchFloor(), ref checks);
+            Require(TestRuntimePatchFloorRefusal(), ref checks);
             Require(WindowsProcessHardening.VerifyReportedSideChannelPolicy(), ref checks);
             Require(NetworkIsolationGuard.IsArmedAndManagedTransportFree(), ref checks);
             Require(
@@ -74,6 +77,8 @@ internal static class ProductSelfTest
                     .SafeLine.EndsWith("state=unavailable", StringComparison.Ordinal),
                 ref checks);
             Require(TestNetworkIsolationNames(), ref checks);
+            Require(TestRuntimeStatusContract(), ref checks);
+            CheckHardwareShadowStackDiagnostics(ref checks);
 
             var result = new ScanResult
             {
@@ -97,6 +102,26 @@ internal static class ProductSelfTest
             Require(FileInspector.IsActiveContentExtension(".LnK"), ref checks);
             Require(TestRiskBands(), ref checks);
             Require(TestReportOmitsAbsolutePathAndSanitizesCells(), ref checks);
+            Require(TestBatchReportOmitsTargetPaths(), ref checks);
+            Require(TestBatchReportPreservesOrderAndFailures(), ref checks);
+            Require(TestBatchSummaryDoesNotHideFailures(), ref checks);
+            Require(TestBatchExitCodeReportsIncompleteTargets(), ref checks);
+            Require(TestBatchFileListBoundaries(), ref checks);
+            Require(TestBatchTargetMatchesSingleReport(), ref checks);
+            Require(TestBatchArgumentsRefuseRepeats(), ref checks);
+            Require(TestRiskFilterFollowsDisplayedRiskCode(), ref checks);
+            Require(TestRiskBandsMatchEveryCount(), ref checks);
+            Require(TestReportFormattingIgnoresRegionalFormat(), ref checks);
+            Require(TestCommandLineModes(), ref checks);
+            Require(TestInternetZoneMetadataIsReadOrReported(), ref checks);
+            Require(TestReportTargetNamesAreLocalLabels(), ref checks);
+            Require(TestBatchReportPreservesEvidencePaths(), ref checks);
+            Require(TestBatchWriterRejectsFileTargets(), ref checks);
+            Require(TestBatchWriterRejectsDirectoryTargets(), ref checks);
+            Require(TestBatchWriterAllowsOutsideTargets(), ref checks);
+            Require(TestBatchWriterProtectsUnknownTargets(), ref checks);
+            Require(TestReportContainmentPathBoundaries(), ref checks);
+            Require(TestBatchWriterRejectsUnverifiableTargets(), ref checks);
             Require(TestTextInspectionHashesWithoutExecuting(), ref checks);
             Require(TestScriptCapabilitiesRaiseReview(), ref checks);
             Require(TestEmbeddedZipMarkerDoesNotHideScript(), ref checks);
@@ -115,6 +140,28 @@ internal static class ProductSelfTest
             Require(TestShortcutCommandLineIsRead(), ref checks);
             Require(TestHostileShortcutFailsClosed(), ref checks);
             Require(TestOleCompoundIsScannedAndNeverComplete(), ref checks);
+            Require(TestOleStorageTreeNamesVbaWithoutClaimingUnparsed(), ref checks);
+            Require(TestOleCustomActionIsNamedAndKeptIncomplete(), ref checks);
+            Require(TestOrdinaryOlePreservesCoverageAndInput(), ref checks);
+            Require(TestInstallerWithoutLiteralTableName(), ref checks);
+            Require(TestOleRegexTimeoutDoesNotAbortScan(), ref checks);
+            Require(TestOleAndZipShareFileTime(), ref checks);
+            Require(TestOleFilesShareScanTime(), ref checks);
+            Require(TestOleTruncatedBodyIsIncomplete(), ref checks);
+            Require(TestOleBodyLengthEvidence(), ref checks);
+            Require(TestOleBodyReaderHonorsByteLimit(), ref checks);
+            Require(TestOleBodyCancellationPropagates(), ref checks);
+            Require(TestOleDepthBoundary(), ref checks);
+            Require(TestOleEntryBoundary(), ref checks);
+            Require(TestOleStreamByteBoundary(), ref checks);
+            Require(TestOleAndZipShareBytes(), ref checks);
+            Require(TestOleCorruptChainsFailClosed(), ref checks);
+            Require(TestOleCorruptDirectoryIsLazy(), ref checks);
+            Require(TestOleCorruptDifatFailsClosed(), ref checks);
+            Require(TestOleAndZipCoverageStaySeparate(), ref checks);
+            Require(TestOleLimitedBodyKeepsZipCoverageSeparate(), ref checks);
+            Require(TestOleSharedDirectorySubtreeFailsClosed(), ref checks);
+            Require(TestOleStorageCycleFailsClosed(), ref checks);
             Require(TestOversizedLinkInfoStillYieldsTheCommandLine(), ref checks);
             Require(TestUnopenedContainerIsNeverClear(), ref checks);
             Require(TestUnexaminedAspectsStayApart(), ref checks);
@@ -148,6 +195,41 @@ internal static class ProductSelfTest
         {
             return new ProductSelfTestResult(false, checks);
         }
+    }
+
+    private static void CheckHardwareShadowStackDiagnostics(ref int checks)
+    {
+        (bool PolicyReadSucceeded, uint Flags, bool? CpuSupported, string Expected)[] cases =
+        [
+            (true, 1, true, "state=enforced"),
+            (true, 1, null, "state=enforced"),
+            (true, 0, false, "state=unavailable reason=cpu-unsupported"),
+            (false, 0, true, "state=unavailable reason=query-failed"),
+            (false, 1, false, "state=unavailable reason=query-failed"),
+            (false, 0, null, "state=unavailable reason=query-failed"),
+            (true, 0, true, "state=unavailable reason=not-enabled"),
+            (true, 0, null, "state=unavailable reason=not-enabled")
+        ];
+
+        foreach (var test in cases)
+        {
+            SecurityControlStatus status = WindowsProcessHardening.DescribeHardwareShadowStack(
+                test.PolicyReadSucceeded, test.Flags, test.CpuSupported);
+            Require(status.SafeLine.Equals($"control=user-shadow-stack tier=reinforcement {test.Expected}",
+                StringComparison.Ordinal), ref checks);
+        }
+    }
+
+    private static bool TestRuntimeStatusContract()
+    {
+        string line = RuntimeExecutionInfo.SafeStatusLine;
+        var match = System.Text.RegularExpressions.Regex.Match(
+            line,
+            @"\APC_BLACK_BOX_RUNTIME version=([0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?) processArchitecture=(x86|x64|arm|arm64)\z",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.NonBacktracking,
+            TimeSpan.FromSeconds(1));
+        return match.Success && match.Groups[1].Value == Environment.Version.ToString() &&
+            match.Groups[2].Value == System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
     }
 
     /// <summary>
@@ -194,6 +276,45 @@ internal static class ProductSelfTest
         App.BuildElevationRefusalMessage(japanese: false).Contains("administrator rights", StringComparison.Ordinal) &&
         App.BuildElevationRefusalMessage(japanese: true).Contains("通常の権限で起動", StringComparison.Ordinal) &&
         ProcessElevation.SafeRefusalLine.Equals("PC_BLACK_BOX_ELEVATION elevated=true refusing=true", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Locks the boundary in both directions: every 10.0 patch below the floor and every other major
+    /// version is refused, and the floor itself and later 10.x patches are accepted. The live runtime is
+    /// checked at startup instead: a refused process exits before the self-test can run.
+    /// </summary>
+    private static bool TestRuntimePatchFloor() =>
+        RuntimePatchFloor.Minimum == new System.Version(10, 0, 15) &&
+        RuntimePatchFloor.IsRefused(new System.Version(10, 0, 0)) &&
+        RuntimePatchFloor.IsRefused(new System.Version(10, 0, 14)) &&
+        RuntimePatchFloor.IsRefused(new System.Version(9, 0, 99)) &&
+        RuntimePatchFloor.IsRefused(new System.Version(11, 0, 0)) &&
+        RuntimePatchFloor.IsRefused(new System.Version(11, 0, 15)) &&
+        !RuntimePatchFloor.IsRefused(new System.Version(10, 0, 15)) &&
+        !RuntimePatchFloor.IsRefused(new System.Version(10, 0, 15, 0)) &&
+        !RuntimePatchFloor.IsRefused(new System.Version(10, 0, 16)) &&
+        !RuntimePatchFloor.IsRefused(new System.Version(10, 1, 0));
+
+    /// <summary>The refusal names both versions in either language, and its machine-readable line stays fixed.</summary>
+    private static bool TestRuntimePatchFloorRefusal()
+    {
+        var old = new System.Version(10, 0, 3);
+        string english = RuntimePatchFloor.BuildRefusalMessage(old, japanese: false);
+        string japanese = RuntimePatchFloor.BuildRefusalMessage(old, japanese: true);
+        var otherMajor = new System.Version(11, 0, 0);
+        string englishMajor = RuntimePatchFloor.BuildRefusalMessage(otherMajor, japanese: false);
+        string japaneseMajor = RuntimePatchFloor.BuildRefusalMessage(otherMajor, japanese: true);
+        return english.Contains("10.0.3", StringComparison.Ordinal) && english.Contains("10.0.15", StringComparison.Ordinal) &&
+            japanese.Contains("10.0.3", StringComparison.Ordinal) && japanese.Contains("10.0.15", StringComparison.Ordinal) &&
+            japanese.Contains("更新", StringComparison.Ordinal) &&
+            !english.Contains("DOTNET_ROLL_FORWARD", StringComparison.Ordinal) &&
+            !japanese.Contains("DOTNET_ROLL_FORWARD", StringComparison.Ordinal) &&
+            englishMajor.Contains("11.0.0", StringComparison.Ordinal) && englishMajor.Contains("10.0.15", StringComparison.Ordinal) &&
+            japaneseMajor.Contains("11.0.0", StringComparison.Ordinal) && japaneseMajor.Contains("10.0.15", StringComparison.Ordinal) &&
+            englishMajor.Contains("DOTNET_ROLL_FORWARD", StringComparison.Ordinal) &&
+            japaneseMajor.Contains("DOTNET_ROLL_FORWARD", StringComparison.Ordinal) &&
+            RuntimePatchFloor.SafeRefusalLine(old).Equals(
+                "PC_BLACK_BOX_RUNTIME_FLOOR version=10.0.3 minimum=10.0.15 refusing=true", StringComparison.Ordinal);
+    }
 
     /// <summary>Locks the documented score bands and the clamp that keeps a score inside 0–100.</summary>
     private static bool TestRiskBands()
@@ -654,8 +775,8 @@ internal static class ProductSelfTest
         });
 
     /// <summary>
-    /// An installer or Office document is read for its strings, and is never called complete, because its
-    /// storage tree and tables are not parsed.
+    /// A header that only looks like OLE is still scanned for strings, and a failed storage-tree parse
+    /// must not be reported as a complete inspection.
     /// </summary>
     private static bool TestOleCompoundIsScannedAndNeverComplete() =>
         WithFixtureDirectory(directory =>
@@ -679,6 +800,77 @@ internal static class ProductSelfTest
                    result.CompletenessCode.Equals("INCOMPLETE", StringComparison.Ordinal) &&
                    !result.AssessmentCode.Equals("CLEAR", StringComparison.Ordinal);
         });
+
+    /// <summary>
+    /// A well-formed storage tree is walked. VBA is named, the old "never opened" finding is not used,
+    /// and the macro body stays structurally incomplete because it is not decoded.
+    /// </summary>
+    private static bool TestOleStorageTreeNamesVbaWithoutClaimingUnparsed() =>
+        WithFixtureDirectory(directory =>
+        {
+            string path = Path.Combine(directory, "macro.doc");
+            string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes("Write-Host 'self test'"));
+            byte[] payload = Encoding.Unicode.GetBytes($" powershell.exe -enc {encoded} ");
+            File.WriteAllBytes(path, CreateOleCompoundBytes(root =>
+            {
+                Storage macros = root.CreateStorage("Macros");
+                Storage vba = macros.CreateStorage("VBA");
+                using CfbStream project = vba.CreateStream("_VBA_PROJECT");
+                project.Write(payload, 0, payload.Length);
+            }));
+
+            ScanResult result = Inspect(path);
+            if (result.Files.Count != 1) return false;
+
+            FileAnalysis file = result.Files[0];
+            bool Has(string code) => file.Indicators.Any(indicator => indicator.Code.Equals(code, StringComparison.Ordinal));
+            return file.FileType.Equals(FileInspector.OleCompoundType, StringComparison.Ordinal) &&
+                   Has("ole-vba-project") &&
+                   Has("ole-vba-unparsed") &&
+                   !Has("ole-structure-unparsed") &&
+                   (Has("encoded-command") || Has("ole-stream-encoded-command")) &&
+                   file.InspectionLimited &&
+                   result.CompletenessCode.Equals("INCOMPLETE", StringComparison.Ordinal);
+        });
+
+    /// <summary>
+    /// An MSI CustomAction stream is named as evidence, and leaving its actions undecoded keeps
+    /// the structure aspect incomplete.
+    /// </summary>
+    private static bool TestOleCustomActionIsNamedAndKeptIncomplete() =>
+        WithFixtureDirectory(directory =>
+        {
+            string path = Path.Combine(directory, "setup.msi");
+            byte[] payload = Encoding.Unicode.GetBytes(" rundll32.exe javascript:\"\\..\\mshtml,RunHTMLApplication\" ");
+            File.WriteAllBytes(path, CreateOleCompoundBytes(root =>
+            {
+                using CfbStream table = root.CreateStream("CustomAction");
+                table.Write(payload, 0, payload.Length);
+            }));
+
+            ScanResult result = Inspect(path);
+            if (result.Files.Count != 1) return false;
+
+            FileAnalysis file = result.Files[0];
+            bool Has(string code) => file.Indicators.Any(indicator => indicator.Code.Equals(code, StringComparison.Ordinal));
+            return file.FileType.Equals(FileInspector.OleCompoundType, StringComparison.Ordinal) &&
+                   Has("ole-custom-action") &&
+                   Has("ole-tables-unparsed") &&
+                   !Has("ole-structure-unparsed") &&
+                   file.InspectionLimited &&
+                   result.CompletenessCode.Equals("INCOMPLETE", StringComparison.Ordinal);
+        });
+
+    private static byte[] CreateOleCompoundBytes(Action<RootStorage> populate)
+    {
+        using var buffer = new MemoryStream();
+        using (var root = RootStorage.Create(buffer, OpenMcdf.Version.V3, StorageModeFlags.LeaveOpen))
+        {
+            populate(root);
+        }
+
+        return buffer.ToArray();
+    }
 
     /// <summary>
     /// A LinkInfo block past the extraction cap is legal and easy to build, so the walk must step over it and
@@ -1646,9 +1838,15 @@ internal static class ProductSelfTest
         return -1;
     }
 
-    private static void Require(bool condition, ref int checks)
+    private static void Require(bool condition, ref int checks,
+        [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(condition))] string check = "")
     {
         checks++;
-        if (!condition) throw new InvalidOperationException("A product self-test check failed.");
+        if (!condition)
+        {
+            // Source expressions only; no target paths, contents, or exception details enter the log.
+            Console.Error.WriteLine($"SELF_TEST_FAILED check={checks} expression={SecurityPolicy.SanitizeText(check, 200)}");
+            throw new InvalidOperationException("A product self-test check failed.");
+        }
     }
 }

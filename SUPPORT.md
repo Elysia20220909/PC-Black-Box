@@ -8,9 +8,9 @@ This guide explains how to contact the StillLens / PC Black Box project and what
 
 [ChloeFlora23047120947120@protonmail.com](mailto:ChloeFlora23047120947120@protonmail.com)
 
-2026-09-10の再確認時点ではDiscussionsが有効で、IssuesとGitHubの非公開脆弱性報告機能は無効です。Discussionsは公開のため、脆弱性や機密情報の連絡には使わないでください。メールの到達性は未確認です。返信がない場合も、機密情報を公開PRや別の公開場所へ投稿しないでください。
+2026-11-22の再確認時点では、DiscussionsとGitHubの非公開脆弱性報告機能が有効で、Issuesは無効です。Discussionsは公開のため、脆弱性や機密情報の連絡には使わないでください。メールの到達性は未確認です。返信がない場合も、機密情報を公開PRや別の公開場所へ投稿しないでください。
 
-Rechecked on 2026-09-10: Discussions is enabled; Issues and GitHub private vulnerability reporting are disabled. Discussions is public and must not be used for vulnerabilities or sensitive information. Mailbox delivery has not been verified. A lack of response is not a reason to publish sensitive information in a pull request or another public channel.
+Rechecked on 2026-11-22: Discussions and GitHub private vulnerability reporting are enabled; Issues is disabled. Discussions is public and must not be used for vulnerabilities or sensitive information. Mailbox delivery has not been verified. A lack of response is not a reason to publish sensitive information in a pull request or another public channel.
 
 ## 相談の種類 / Where to start
 
@@ -18,7 +18,7 @@ Rechecked on 2026-09-10: Discussions is enabled; Issues and GitHub private vulne
 |---|---|
 | 使い方の質問 / Usage questions | [Discussions](https://github.com/Elysia20220909/PC-Black-Box/discussions)で、機密情報を含めずに質問できます。 / Ask in Discussions without sensitive information. |
 | 試用、一般の不具合、改善案 / Trials, general bugs, ideas | Issuesは現在無効です。上記メールへ、まず概要だけを送ります。 / Issues is currently disabled; email a brief description first. |
-| 脆弱性の可能性 / Suspected vulnerability | [SECURITY.md](SECURITY.md)に従い、詳細を送る前に安全な方法を確認します。 / Follow the security policy and confirm a secure method before sharing details. |
+| 脆弱性の可能性 / Suspected vulnerability | [SECURITY.md](SECURITY.md)に従い、[GitHubの非公開脆弱性報告](https://github.com/Elysia20220909/PC-Black-Box/security/advisories/new)を使います。 / Follow the security policy and use GitHub private vulnerability reporting. |
 | 嫌がらせ等の行動規範違反 / Conduct concern | [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)の相談方法を使います。 / Follow the code of conduct reporting process. |
 | コード・文書の変更 / Code or documentation contribution | [CONTRIBUTING.md](CONTRIBUTING.md)で提出範囲、権利、方法を先に確認します。 / Confirm submission scope, rights, and method first. |
 
@@ -35,9 +35,9 @@ Do not initially attach inspected files, suspicious executables, raw reports, lo
 
 ## 利用と受付の境界 / Usage and intake boundaries
 
-本体は非商用の個人利用・手元での改変に限定した[独自利用条件](LICENSE)で、商用利用と再配布は禁止します。第三者のライセンスは別扱いです。[配布条件の確認状況](docs/distribution-status.md)にある既存プレビュー・SDKの未解決事項も残っています。相談やフォームへの記入だけで、対象版の利用許諾やコード提出の許可が成立するものではありません。
+本体のソースは[MITライセンス](LICENSE)で公開しています。第三者のライセンスは別扱いです。[配布条件の確認状況](docs/distribution-status.md)にある既存プレビュー・SDKの未解決事項は残っています。変更の提出方法は[CONTRIBUTING.md](CONTRIBUTING.md)に従ってください。
 
-The [custom application terms](LICENSE) allow noncommercial personal use and private modification, not commercial use or redistribution. Third-party licenses remain separate, and the existing-preview and SDK questions in the [distribution status](docs/distribution-status.md) remain unresolved. Contacting the project or filling in a template does not establish version-specific usage or code-submission permission.
+The application source is released under the [MIT License](LICENSE). Third-party licenses remain separate, and the existing-preview and SDK questions in the [distribution status](docs/distribution-status.md) remain unresolved. Follow [CONTRIBUTING.md](CONTRIBUTING.md) to submit changes.
 
 不具合報告と改善提案のIssueフォームは将来の受付に備えたものです。フォームの定義を追加しただけではIssuesを有効にせず、mainへの反映と機能の有効化が済むまでは利用できません。フォームの必須チェックは自己確認であり、機密情報の自動検出や削除を行うものではありません。フォームを使える場合も、脆弱性や機密情報は公開しないでください。
 

@@ -23,9 +23,15 @@
 - **公開範囲と利用許諾を分ける。** 公開設定、アクセス権、ライセンスの追加・変更は所有者の明示承認を得る。閲覧できることを改変・再配布の許諾と見なさない。
 - **GitHub は原則 Draft PR まで。** 許可なく merge しない。
 
+### 実装言語
+
+- **当面はC# / .NETで保守する。** 画面、ファイルアクセス、検査制御、解析、結果表示をC#で改善する。WPFのXAML、既存のWindows API呼び出し、開発・検証用PowerShellは継続する。
+- **Rustは必要性が確認できた解析部分だけ検討する。** 計測で判明した負荷、または複雑な形式への具体的な利点を根拠とし、C#での改善と保守コストを比較する。将来のためだけのDLLや抽象化は追加しない。
+- 採用時は、C#が検証して読み取ったサイズ制限付きバイト列を小さな解析DLLへ渡す。同一プロセスのDLLを隔離とは扱わず、既存の資源上限と保護を維持する。詳細は[実装言語の設計記録](docs/implementation-language.md)を参照する。
+
 ## 3. コミット前の検証
 
-完全な一覧は [THREAT_MODEL.md](THREAT_MODEL.md) の「Verification gates」（17項目）にあります。ここでは重複させず、
+完全な一覧は [THREAT_MODEL.md](THREAT_MODEL.md) の「Verification gates」にあります。ここでは重複させず、
 入口となるコマンドだけを示します。**どのエージェントが書いた変更でも、通すゲートは同一**です。実行環境で回せないゲートは、合格ではなく未実行として記録します。
 
 ```
@@ -35,13 +41,17 @@ dotnet "bin/Release/net10.0-windows10.0.17763.0/PC Black Box.dll" --self-test
 pwsh tests/Test-RuntimeBoundaries.ps1
 ```
 
+Windows CI はロック復元の直後に `tests/Test-LockIntegrity.ps1` と `tests/Test-PackIntegrity.ps1`、ビルド後に `tests/Test-VerificationRuntime.ps1` と `tests/Test-ReproducibleBuild.ps1` も実行します。依存関係、`global.json`、SDK を変えたときはローカルでも実行し、パックの版が変わったら `tests/pack-manifest.json` を更新します（理由は THREAT_MODEL.md）。.NET のサービス更新で SDK やランナーのパックの版が上がると、リポジトリを変えていなくても `tests/Test-PackIntegrity.ps1` は失敗します。これは意図した動作で、マニフェストを更新して検証し直すまで CI は赤のままです。
+
+上のビルド、状態確認、自己テスト、境界テストは `pwsh -NoProfile -NonInteractive -File tests/Invoke-Verification.ps1` でも一括実行できます。結果と未実行項目は `bin/validation/runs/` に記録されます。これは残りの検証ゲートを省略する許可ではありません。
+
 期待する結果:
 
 - `--security-status` → `enforced=true controls=16/16`（`state=not-enforced` の行が1つでもあれば不合格）
 - `--self-test` → `PC_BLACK_BOX_SELF_TEST passed=true`
 - `Test-RuntimeBoundaries.ps1` → `PC_BLACK_BOX_RUNTIME_BOUNDARY_TEST passed=true`
 
-この境界テストは、引数なしでアプリを起動します（`tests/Test-RuntimeBoundaries.ps1`）。`-WindowStyle Hidden` はヘッドレス実行の保証ではありません。GUI禁止の作業では実行せず、未検証として残してください。テストを省略した状態を全ゲート合格と報告しないこと。変更提案と検証記録の扱いは [CONTRIBUTING.md](CONTRIBUTING.md) にまとめています。
+この境界テストは、`dotnet` で製品DLLのテスト専用起動経路を実行します。昇格拒否と必須保護の確認を通ってから、ウィンドウを作らずに外部から検査します。通常のGUI起動やEXE固有の起動経路は対象外です。テストを省略した状態を全ゲート合格と報告しないこと。変更提案と検証記録の扱いは [CONTRIBUTING.md](CONTRIBUTING.md) にまとめています。
 
 ### 起動方法の落とし穴
 
@@ -50,11 +60,14 @@ pwsh tests/Test-RuntimeBoundaries.ps1
 - **昇格して起動しない。** 0.7.2 以降、管理者権限での起動は専用メッセージで拒否される
   （コマンドラインでは `PC_BLACK_BOX_ELEVATION elevated=true refusing=true`、終了コード 1）。
   ゲートを回すときに管理者ターミナルを使わないこと。
+- **古いランタイムで起動しない。** .NET 10.0.15 未満、または .NET 10 以外のメジャー版が選ばれると、
+  起動時に拒否される（コマンドラインでは `PC_BLACK_BOX_RUNTIME_FLOOR version=<検出版> minimum=10.0.15 refusing=true`、
+  終了コード 1）。`DOTNET_ROLL_FORWARD` で別のメジャー版へ繰り上げた場合も同じ。
 - exe を **CreateProcess で直接**起動すると、環境によっては拒否される。実測例:
   bash の `./PC Black Box.exe` → `Permission denied`、PowerShell の
   `Start-Process -NoNewWindow -RedirectStandardOutput` → `ERROR_ELEVATION_REQUIRED`。
   一方、**リダイレクトなしの `Start-Process`（ShellExecute 経由）なら起動できる**。
-  `Test-RuntimeBoundaries.ps1` が通るのはこのため。
+  ただし、この起動方法ではGUIが開く可能性があるため、GUI禁止時の検証には使わない。
 - したがって `--security-status` と `--self-test` は、上記のとおり **`dotnet` に dll を渡す**のが確実。
 - GUI サブシステムなので `& '.\PC Black Box.exe'` では**出力を取り逃し、`$LASTEXITCODE` も設定されない**。
   出力が必要なら `Start-Process -NoNewWindow -Wait -RedirectStandardOutput` を使う

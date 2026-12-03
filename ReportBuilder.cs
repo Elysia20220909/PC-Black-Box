@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.IO;
 using System.Text;
 using System.Text.Json;
 
@@ -11,9 +13,9 @@ public static class ReportBuilder
         var builder = new StringBuilder();
         builder.AppendLine("# PC Black Box — Download Inspection Report");
         builder.AppendLine();
-        builder.AppendLine($"- {(ja ? "対象" : "Target")}: `{Escape(result.TargetName)}`");
-        builder.AppendLine($"- {(ja ? "開始" : "Started")}: {result.StartedAt:yyyy-MM-dd HH:mm:ss}");
-        builder.AppendLine($"- {(ja ? "所要時間" : "Duration")}: {result.Duration.TotalSeconds:F1} s");
+        builder.AppendLine($"- {(ja ? "対象" : "Target")}: `{Escape(ReportTargetName(result.TargetName))}`");
+        builder.AppendLine(CultureInfo.InvariantCulture, $"- {(ja ? "開始" : "Started")}: {result.StartedAt:yyyy-MM-dd HH:mm:ss}");
+        builder.AppendLine(CultureInfo.InvariantCulture, $"- {(ja ? "所要時間" : "Duration")}: {result.Duration.TotalSeconds:F1} s");
         builder.AppendLine($"- {(ja ? "セキュリティ基準" : "Security baseline")}: {Escape(result.SecurityProfile)} — {result.SecurityControlsEnforced}/{result.SecurityControlsRequired} {(ja ? "強制確認済み" : "controls enforced")}");
         builder.AppendLine($"- {(ja ? "追加防御" : "Platform reinforcements")}: {result.SecurityReinforcementsEnforced}/{result.SecurityReinforcementsAvailable} {(ja ? "この環境で有効" : "active on this system")}");
         builder.AppendLine($"- {(ja ? "判定" : "Assessment")}: **{result.AssessmentCode} ({result.RiskScore}/100)**");
@@ -134,8 +136,8 @@ public static class ReportBuilder
         builder.AppendLine(ja ? "## プライバシーと制約" : "## Privacy and limitations");
         builder.AppendLine();
         builder.AppendLine(ja
-            ? "対象は実行していません。ファイルのアップロード、外部サイト照会、ネットワーク通信、プロセス注入、メモリ読み取りは行いません。この環境の絶対パス、Windowsユーザー名、IPアドレス、Steam ID、認証情報はレポートに含めません。ショートカットの起動先や引数など、調査対象の中に書かれていた文字列は証拠として掲載します。"
-            : "The target was not executed. No file upload, external lookup, network request, process injection, or memory read is performed. The report omits this machine's absolute paths, Windows user names, IP addresses, Steam IDs, and credentials. Strings held inside the target, such as a shortcut's command line, are shown as evidence.");
+            ? "対象は実行していません。ファイルのアップロード、外部サイト照会、ネットワーク通信、プロセス注入、メモリ読み取りは行いません。選択した対象の絶対パスは対象情報として付加しません。対象の表示名、対象内の相対パス、ショートカットの起動先や引数などの証拠文字列は残ります。これらに個人情報やパスが含まれる場合があるため、共有前に確認してください。"
+            : "The target was not executed. No file upload, external lookup, network request, process injection, or memory read is performed. The selected target's absolute path is not added as target metadata. Display names, relative paths within the target, and evidence strings such as a shortcut's command line remain. They can contain personal information or paths; review the report before sharing.");
         return builder.ToString();
     }
 
@@ -173,7 +175,7 @@ public static class ReportBuilder
         {
             schema = "pc-black-box-report-v7",
             generatedAt = DateTimeOffset.UtcNow,
-            target = Clean(result.TargetName),
+            target = ReportTargetName(result.TargetName),
             security = new
             {
                 profile = Clean(result.SecurityProfile),
@@ -215,51 +217,149 @@ public static class ReportBuilder
                 nestedArchiveBytesInspected = result.NestedArchiveBytesInspected,
                 durationSeconds = Math.Round(result.Duration.TotalSeconds, 3)
             },
-            files = result.Files.Select(file => new
-            {
-                path = Clean(file.RelativePath),
-                file.Size,
-                fileType = Clean(file.FileType),
-                architecture = Clean(file.Architecture),
-                file.Sha256,
-                file.Entropy,
-                signatureStatus = Clean(file.SignatureStatus),
-                signer = Clean(file.Signer),
-                file.InternetZone,
-                sourceHost = file.SourceHost == "—" ? null : Clean(file.SourceHost),
-                archiveEntries = file.ArchiveEntries,
-                embeddedZipPayload = file.EmbeddedZipPayload,
-                archiveHasPrefix = file.ArchiveHasPrefix,
-                archivePrefixBytes = file.ArchivePrefixBytes,
-                archiveContentScanApplicable = file.ArchiveContentScanApplicable,
-                archiveContentTotalKnown = file.ArchiveContentTotalKnown,
-                archiveContentEligibleBytes = file.ArchiveContentTotalKnown ? file.ArchiveContentEligibleBytes : (long?)null,
-                archiveContentScannedBytes = file.ArchiveContentScannedBytes,
-                archiveBudgetTailEntryBodies = file.ArchiveBudgetTailEntryBodies,
-                archiveBudgetTailActiveEntries = file.ArchiveBudgetTailActiveEntries,
-                archiveBudgetTailContainerEntries = file.ArchiveBudgetTailContainerEntries,
-                nestedArchivesInspected = file.NestedArchivesInspected,
-                nestedArchiveEntriesInspected = file.NestedArchiveEntriesInspected,
-                archiveMaxDepthInspected = file.ArchiveMaxDepthInspected,
-                nestedArchiveBytesInspected = file.NestedArchiveBytesInspected,
-                shortcutTarget = file.ShortcutTarget == "—" ? null : Clean(file.ShortcutTarget),
-                shortcutArguments = file.ShortcutArguments == "—" ? null : Clean(file.ShortcutArguments),
-                file.InspectionLimited,
-                unexamined = InspectionAspects.All.Where(aspect => (file.Limits & aspect) != 0).Select(InspectionAspects.Code).ToArray(),
-                file.CapabilityScanApplicable,
-                file.CapabilityScannedBytes,
-                riskScore = file.RiskScore,
-                risk = file.RiskCode,
-                indicators = file.Indicators.Select(indicator => new
-                {
-                    severity = Clean(indicator.Severity),
-                    code = Clean(indicator.Code),
-                    score = indicator.Score,
-                    message = Clean(ja ? indicator.Japanese : indicator.English)
-                })
-            })
+            files = result.Files.Select(file => BuildFileEntry(file, ja))
         };
         return JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true });
+    }
+
+    /// <summary>
+    /// One file's JSON entry, shared by the single and batch reports. Coverage evidence added here reaches
+    /// both, so a batch can never claim less about a file than a single report of the same file.
+    /// </summary>
+    private static object BuildFileEntry(FileAnalysis file, bool ja) => new
+    {
+        path = Clean(file.RelativePath),
+        file.Size,
+        fileType = Clean(file.FileType),
+        architecture = Clean(file.Architecture),
+        file.Sha256,
+        file.Entropy,
+        signatureStatus = Clean(file.SignatureStatus),
+        signer = Clean(file.Signer),
+        file.InternetZone,
+        sourceHost = file.SourceHost == "—" ? null : Clean(file.SourceHost),
+        archiveEntries = file.ArchiveEntries,
+        embeddedZipPayload = file.EmbeddedZipPayload,
+        archiveHasPrefix = file.ArchiveHasPrefix,
+        archivePrefixBytes = file.ArchivePrefixBytes,
+        archiveContentScanApplicable = file.ArchiveContentScanApplicable,
+        archiveContentTotalKnown = file.ArchiveContentTotalKnown,
+        archiveContentEligibleBytes = file.ArchiveContentTotalKnown ? file.ArchiveContentEligibleBytes : (long?)null,
+        archiveContentScannedBytes = file.ArchiveContentScannedBytes,
+        archiveBudgetTailEntryBodies = file.ArchiveBudgetTailEntryBodies,
+        archiveBudgetTailActiveEntries = file.ArchiveBudgetTailActiveEntries,
+        archiveBudgetTailContainerEntries = file.ArchiveBudgetTailContainerEntries,
+        nestedArchivesInspected = file.NestedArchivesInspected,
+        nestedArchiveEntriesInspected = file.NestedArchiveEntriesInspected,
+        archiveMaxDepthInspected = file.ArchiveMaxDepthInspected,
+        nestedArchiveBytesInspected = file.NestedArchiveBytesInspected,
+        shortcutTarget = file.ShortcutTarget == "—" ? null : Clean(file.ShortcutTarget),
+        shortcutArguments = file.ShortcutArguments == "—" ? null : Clean(file.ShortcutArguments),
+        file.InspectionLimited,
+        unexamined = InspectionAspects.All.Where(aspect => (file.Limits & aspect) != 0).Select(InspectionAspects.Code).ToArray(),
+        file.CapabilityScanApplicable,
+        file.CapabilityScannedBytes,
+        riskScore = file.RiskScore,
+        risk = file.RiskCode,
+        indicators = file.Indicators.Select(indicator => new
+        {
+            severity = Clean(indicator.Severity),
+            code = Clean(indicator.Code),
+            score = indicator.Score,
+            message = Clean(ja ? indicator.Japanese : indicator.English)
+        })
+    };
+
+    public static string BuildBatchJson(IReadOnlyList<ScanResult> results, string language)
+    {
+        bool ja = !language.Equals("en", StringComparison.OrdinalIgnoreCase);
+        var payload = new
+        {
+            schema = "pc-black-box-batch-report-v4",
+            generatedAt = DateTimeOffset.UtcNow,
+            targetCount = results.Count,
+            targets = results.Select(r => new
+            {
+                target = ReportTargetName(r.TargetName),
+                security = new
+                {
+                    profile = Clean(r.SecurityProfile),
+                    enforced = r.SecurityControlsEnforced == r.SecurityControlsRequired && r.SecurityControlsRequired > 0,
+                    controlsEnforced = r.SecurityControlsEnforced,
+                    controlsRequired = r.SecurityControlsRequired,
+                    reinforcementsEnforced = r.SecurityReinforcementsEnforced,
+                    reinforcementsAvailable = r.SecurityReinforcementsAvailable
+                },
+                result = new
+                {
+                    risk = r.RiskCode,
+                    completeness = r.CompletenessCode,
+                    assessment = r.AssessmentCode,
+                    score = r.RiskScore,
+                    fileCount = r.Files.Count,
+                    totalBytes = r.TotalBytes,
+                    highCount = r.HighCount,
+                    reviewCount = r.ReviewCount,
+                    signedCount = r.SignedCount,
+                    activeContentCount = r.ActiveContentCount,
+                    isPartial = r.IsPartial,
+                    partialReason = Clean(r.PartialReason),
+                    sha256BytesRead = r.TotalBytes,
+                    traversalComplete = r.TraversalComplete,
+                    unexamined = InspectionAspects.All.ToDictionary(InspectionAspects.Code, r.LimitedFileCount),
+                    capabilityEligibleBytes = r.CapabilityEligibleBytes,
+                    capabilityScannedBytes = r.CapabilityScannedBytes,
+                    archiveContentScanApplicable = r.ArchiveContentScanApplicable,
+                    archiveContentTotalKnown = r.ArchiveContentTotalKnown,
+                    archiveContentEligibleBytes = r.ArchiveContentTotalKnown ? r.ArchiveContentEligibleBytes : (long?)null,
+                    archiveContentScannedBytes = r.ArchiveContentScannedBytes,
+                    archiveBudgetTailEntryBodies = r.ArchiveBudgetTailEntryBodies,
+                    archiveBudgetTailActiveEntries = r.ArchiveBudgetTailActiveEntries,
+                    archiveBudgetTailContainerEntries = r.ArchiveBudgetTailContainerEntries,
+                    nestedArchivesInspected = r.NestedArchivesInspected,
+                    nestedArchiveEntriesInspected = r.NestedArchiveEntriesInspected,
+                    archiveMaxDepthInspected = r.ArchiveMaxDepthInspected,
+                    nestedArchiveBytesInspected = r.NestedArchiveBytesInspected,
+                    durationSeconds = Math.Round(r.Duration.TotalSeconds, 3),
+                    files = r.Files.Select(file => BuildFileEntry(file, ja))
+                }
+            }).ToList(),
+            summary = new
+            {
+                totalFiles = results.Sum(r => r.Files.Count),
+                totalBytes = results.Sum(r => r.TotalBytes),
+                totalHigh = results.Sum(r => r.HighCount),
+                totalReview = results.Sum(r => r.ReviewCount),
+                overallCompleteness = BatchIsIncomplete(results) ? "INCOMPLETE" : "COMPLETE",
+                overallAssessment = BuildBatchAssessment(results),
+                incompleteTargets = results.Count(r => r.IsPartial),
+                skippedTargets = results.Count(r => r.IsPartial && r.Files.Count == 0)
+            }
+        };
+        return JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true });
+    }
+
+    private static bool BatchIsIncomplete(IReadOnlyList<ScanResult> results) =>
+        results.Count == 0 || results.Any(r => r.IsPartial);
+
+    /// <summary>
+    /// Uses the vocabulary of <see cref="ScanResult.AssessmentCode"/>. A target that was not inspected has
+    /// no risk to report, so a batch with nothing worse than that says INCOMPLETE rather than a risk level.
+    /// </summary>
+    private static string BuildBatchAssessment(IReadOnlyList<ScanResult> results)
+    {
+        string risk = new[] { "HIGH", "REVIEW", "LOW" }
+            .FirstOrDefault(code => results.Any(r => r.RiskCode == code)) ?? "CLEAR";
+        if (!BatchIsIncomplete(results)) return risk;
+        return risk == "CLEAR" ? "INCOMPLETE" : $"{risk}+INCOMPLETE";
+    }
+
+    // DirectoryInfo.Name returns an absolute path for a drive root. A report label must stay
+    // local to the target, including failed targets with an empty display name.
+    private static string ReportTargetName(string? name)
+    {
+        string leaf = Path.GetFileName(name?.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) ?? String.Empty);
+        return String.IsNullOrWhiteSpace(leaf) ? "target" : Clean(leaf);
     }
 
     private static string Clean(string value) => SecurityPolicy.SanitizeText(value, 2048).Trim();

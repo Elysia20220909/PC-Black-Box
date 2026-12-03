@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased
+
+- Refused to start on a .NET runtime below 10.0.15 or outside the .NET 10 line. The runtimeconfig still names 10.0.0, so an unserviced runtime could otherwise run the parser without its published security fixes. The window shows the found and required versions, and the command-line modes print `PC_BLACK_BOX_RUNTIME_FLOOR version=<found> minimum=10.0.15 refusing=true` and exit with 1.
+- Corrected the README and CONTRIBUTING to the .NET 11 SDK that `global.json` requires.
+- Corrected documentation that no longer matched the repository: the README no longer calls the public repository private or private vulnerability reporting disabled, and the Japanese README now says `targets[].path` was removed in v2. SECURITY.md names batch JSON v4, the threat model states which lock-file changes locked restore rejects, the third-party notice now covers the bundled Windows SDK projection DLLs, the distribution status records what the published 0.14.0-preview.1 ZIP bundles, and the boundary test names the SDK that `global.json` requires.
+- Added CodeQL code scanning for the C# source and the workflow files on pull requests, pushes to `main`, and a weekly schedule. C# is extracted from the same locked restore and Release build as the source checks, and every action is pinned to a commit SHA.
+- Added supply-chain gates to the Windows CI. Locked restore accepted a lock file whose `resolved` version alone was edited; `tests/Test-LockIntegrity.ps1` now fails when a lock entry disagrees with the restored assets in version or content hash, or resolves outside its requested range. `tests/Test-PackIntegrity.ps1` pins the targeting and apphost packs, which the lock file does not cover, to `tests/pack-manifest.json`. `tests/Test-ReproducibleBuild.ps1` builds HEAD twice at different paths with `-p:DebugType=none` and requires an identical `PC Black Box.dll`. CI now also runs `tests/Test-VerificationRuntime.ps1`.
+
+## 0.14.0-preview.1 — 2026-11-15
+
+- Relicensed the application source under the MIT License. Third-party components keep their own terms.
+- Added a manual release workflow that builds `main`, runs the same gates as the source checks, and attaches an unsigned framework-dependent ZIP and its SHA-256 to a draft prerelease. The build carries no Authenticode signature.
+- The version skips 0.13.0, which was used by a preview built from an unmerged branch.
+- Recorded work already on `main`: `--batch --file-list <list> --output <report.json>` for inspecting several targets, and bounded traversal of OLE storage trees through OpenMcdf 3.4.0.
+- A command line that is not recognized now exits with 1 and prints `PC_BLACK_BOX_USAGE invalid-arguments` instead of opening a window. `--report` takes exactly a target and an output, and `--batch` rejects unknown options.
+- Reported an unreadable or oversized `Zone.Identifier` as an incomplete inspection (`zone-metadata-unread`) instead of treating the file as having no mark.
+- Stopped passing inspected PE files to `FileVersionInfo`. Its product and company fields were never displayed or reported, so the parser exposure served nothing.
+- Made report sizes, entropy, durations, timestamps, and suggested report names independent of the regional format.
+- Moved the 60 and 25 risk thresholds to `RiskBands` so that codes, counts, verdicts, and colors cannot disagree.
+
+- Stopped the batch summary from reporting `LOW` when targets failed or nothing was found. `summary.overallRisk` is replaced by `overallAssessment` (the vocabulary of a single report, for example `CLEAR`, `INCOMPLETE` or `HIGH+INCOMPLETE`), `overallCompleteness` and `incompleteTargets`. The batch JSON schema is now v3.
+- `--batch` now exits with 2 when the report was written but any target is incomplete. Exit code 0 means every target finished, and 1 still means no report was written.
+- Brought `--file-list` inside the input boundary: UNC, device and alternate-stream paths and reparse points are refused, and a list is limited to 1 MiB and 1,000 targets.
+- Made the file-list risk filter follow the displayed risk code. A file whose only indicator scores 0, such as the Internet Zone mark, shows as `LOW` and is now found under LOW rather than under CLEAR.
+- Stopped the batch JSON from reporting less than a single report. Each file now comes from the same code in both reports, so a batch gains the archive prefix, ZIP-content denominator, budget-tail, and nested-archive fields, and each `targets[].result` gains the coverage totals of a single report's `result`. New fields only; the batch JSON schema is now v4, and the single-report schema stays v7.
+- `--batch` now refuses a repeated `--file-list` or `--output` instead of letting the last one win.
+
 ## 0.12.0 — 2026-08-24
 
 - Promoted an exhausted ZIP-body budget from a prose-only warning to structured tail inventory. The window, Markdown, and JSON now retain the entry bodies left after that budget and the subsets whose names declare active content or another container.

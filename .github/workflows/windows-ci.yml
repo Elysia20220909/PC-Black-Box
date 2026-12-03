@@ -1,0 +1,70 @@
+name: Windows source checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-source-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      DOTNET_INSTALL_DIR: 'C:\Program Files\dotnet'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Locked restore and dependency advisory gate
+        run: |
+          dotnet restore Destiny2BlackBox.csproj --locked-mode --force --configfile NuGet.Config
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet restore tests/RuntimeBoundaryProbe/RuntimeBoundaryProbe.csproj --locked-mode --force --configfile NuGet.Config
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Lock file and SDK pack integrity
+        run: |
+          # Locked restore accepts an edited "resolved" version, and targeting packs sit outside the lock.
+          ./tests/Test-LockIntegrity.ps1
+          ./tests/Test-PackIntegrity.ps1
+      - name: Release builds with security analyzers
+        run: |
+          dotnet build Destiny2BlackBox.csproj -c Release --no-restore --no-incremental
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet build tests/RuntimeBoundaryProbe/RuntimeBoundaryProbe.csproj -c Release --no-restore --no-incremental
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Formatting
+        run: |
+          dotnet format Destiny2BlackBox.csproj --verify-no-changes --no-restore
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet format tests/RuntimeBoundaryProbe/RuntimeBoundaryProbe.csproj --verify-no-changes --no-restore
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verification runtime metadata parser
+        run: ./tests/Test-VerificationRuntime.ps1
+      - name: Reproducible product build
+        run: |
+          # Two archive copies of HEAD outside the workspace, built as the release workflow builds.
+          ./tests/Test-ReproducibleBuild.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Headless runtime gates as a temporary standard user
+        run: ./tests/Invoke-HostedRuntimeGates.ps1
+      - name: Source-only checkout remains unchanged
+        run: |
+          git diff --exit-code
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (git ls-files --others --exclude-standard) { throw 'Unexpected untracked files after verification.' }
