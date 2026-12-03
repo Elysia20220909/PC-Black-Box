@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.15.0-preview.1 — 2026-12-03
 
+- Prepared 0.15.0-preview.1. It is the first preview that enforces the .NET 10.0.15 runtime floor, and the first built by the release workflow with the lock, pack, runtime-metadata, and reproducible-build gates. The build stays unsigned and framework-dependent.
 - Refused to start on a .NET runtime below 10.0.15 or outside the .NET 10 line. The runtimeconfig still names 10.0.0, so an unserviced runtime could otherwise run the parser without its published security fixes. The window shows the found and required versions, and the command-line modes print `PC_BLACK_BOX_RUNTIME_FLOOR version=<found> minimum=10.0.15 refusing=true` and exit with 1.
 - Corrected the README and CONTRIBUTING to the .NET 11 SDK that `global.json` requires.
 - Corrected documentation that no longer matched the repository: the README no longer calls the public repository private or private vulnerability reporting disabled, and the Japanese README now says `targets[].path` was removed in v2. SECURITY.md names batch JSON v4, the threat model states which lock-file changes locked restore rejects, the third-party notice now covers the bundled Windows SDK projection DLLs, the distribution status records what the published 0.14.0-preview.1 ZIP bundles, and the boundary test names the SDK that `global.json` requires.
