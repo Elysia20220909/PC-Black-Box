@@ -56,6 +56,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verification runtime metadata parser
         run: ./tests/Test-VerificationRuntime.ps1
+      - name: Release workflow runs every source-check gate
+        run: ./tests/Test-WorkflowGates.ps1
       - name: Reproducible product build
         run: |
           # Two archive copies of HEAD outside the workspace, built as the release workflow builds.

@@ -41,7 +41,7 @@ dotnet "bin/Release/net10.0-windows10.0.17763.0/PC Black Box.dll" --self-test
 pwsh tests/Test-RuntimeBoundaries.ps1
 ```
 
-Windows CI はロック復元の直後に `tests/Test-LockIntegrity.ps1` と `tests/Test-PackIntegrity.ps1`、ビルド後に `tests/Test-VerificationRuntime.ps1` と `tests/Test-ReproducibleBuild.ps1` も実行します。依存関係、`global.json`、SDK を変えたときはローカルでも実行し、パックの版が変わったら `tests/pack-manifest.json` を更新します（理由は THREAT_MODEL.md）。.NET のサービス更新で SDK やランナーのパックの版が上がると、リポジトリを変えていなくても `tests/Test-PackIntegrity.ps1` は失敗します。これは意図した動作で、マニフェストを更新して検証し直すまで CI は赤のままです。
+Windows CI はロック復元の直後に `tests/Test-LockIntegrity.ps1` と `tests/Test-PackIntegrity.ps1`、ビルド後に `tests/Test-VerificationRuntime.ps1` と `tests/Test-ReproducibleBuild.ps1` も実行します。リリース用の `release.yml` も同じ検査スクリプトをすべて実行します。`windows-ci.yml` に検査スクリプトを足したら `release.yml` にも足してください。足し忘れると `tests/Test-WorkflowGates.ps1` が失敗します。依存関係、`global.json`、SDK を変えたときはローカルでも実行し、パックの版が変わったら `tests/pack-manifest.json` を更新します（理由は THREAT_MODEL.md）。.NET のサービス更新で SDK やランナーのパックの版が上がると、リポジトリを変えていなくても `tests/Test-PackIntegrity.ps1` は失敗します。これは意図した動作で、マニフェストを更新して検証し直すまで CI は赤のままです。
 
 上のビルド、状態確認、自己テスト、境界テストは `pwsh -NoProfile -NonInteractive -File tests/Invoke-Verification.ps1` でも一括実行できます。結果と未実行項目は `bin/validation/runs/` に記録されます。これは残りの検証ゲートを省略する許可ではありません。
 

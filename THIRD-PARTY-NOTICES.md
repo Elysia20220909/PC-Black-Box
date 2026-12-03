@@ -44,3 +44,50 @@ Microsoft's [Windows SDK REDIST list](https://learn.microsoft.com/en-us/legal/wi
 enumerates these two DLL names under `lib/net6.0` and `lib/net8.0`. Package 10.0.17763.87 carries them
 only under `lib/net9.0`, and those copies are not enumerated. Being listed is not redistribution
 clearance: SDK recipient agreement remains unresolved. See [usage and distribution status](docs/distribution-status.md).
+
+## .NET application host
+
+`PC Black Box.exe` is the .NET application host (apphost). The .NET SDK copies it from the
+Microsoft.NETCore.App.Host.win-x64 pack during the build and writes the application's DLL name and
+Windows resources into it. It only starts the application: the release ZIP is framework-dependent
+and does not contain the .NET Desktop Runtime.
+
+- Package for current main builds: [Microsoft.NETCore.App.Host.win-x64 10.0.15](https://www.nuget.org/packages/Microsoft.NETCore.App.Host.win-x64/10.0.15),
+  pinned by `tests/pack-manifest.json`. It is outside `packages.lock.json`, and its version follows the
+  SDK used for the build.
+- Copyright (c) .NET Foundation and Contributors.
+- License: MIT, declared by the package's nuspec. Its `LICENSE.TXT` is reproduced below and has the same text as
+  [`src/runtime/LICENSE.TXT`](https://github.com/dotnet/dotnet/blob/8e0f8ed2312954727f8919d7d1c2f78b483b4ee7/src/runtime/LICENSE.TXT)
+  in dotnet/dotnet at `8e0f8ed`, the commit the package names as its source.
+- The package's `THIRD-PARTY-NOTICES.TXT` has the same text as
+  [`src/runtime/THIRD-PARTY-NOTICES.TXT`](https://github.com/dotnet/dotnet/blob/8e0f8ed2312954727f8919d7d1c2f78b483b4ee7/src/runtime/THIRD-PARTY-NOTICES.TXT)
+  at the same commit. That file covers the whole .NET runtime. Which of its components are compiled into
+  the apphost has not been determined, and the release ZIP does not bundle it.
+- The source package version of the apphost in the published 0.14.0-preview.1 ZIP has not been verified,
+  and the notice bundled in that ZIP lists only OpenMcdf.
+
+```text
+The MIT License (MIT)
+
+Copyright (c) .NET Foundation and Contributors
+
+All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
