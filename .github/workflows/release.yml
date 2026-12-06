@@ -89,8 +89,16 @@ jobs:
 
           $stage = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP $name)
           $expected | ForEach-Object { Copy-Item -LiteralPath (Join-Path $output $_) -Destination $stage }
-          'LICENSE', 'THIRD-PARTY-NOTICES.md', 'README.md', 'README.en.md', 'CHANGELOG.md' |
+          'LICENSE', 'THIRD-PARTY-NOTICES.md', 'CHANGELOG.md' |
             ForEach-Object { Copy-Item -LiteralPath $_ -Destination $stage }
+
+          # The repository READMEs point at the published preview until this draft is published, so the
+          # ZIP carries a readme written for its own version. Fail closed on a placeholder left unfilled.
+          $readme = (Get-Content -LiteralPath 'docs/package-readme.md' -Raw -Encoding utf8).Replace('{{VERSION}}', $version)
+          if ($readme.Contains('{{') -or -not $readme.Contains("PC-Black-Box-v$version-win-x64.zip")) {
+            throw 'docs/package-readme.md did not produce a readme for this version.'
+          }
+          Set-Content -LiteralPath (Join-Path $stage 'README.md') -Value $readme -NoNewline -Encoding utf8NoBOM
 
           $zip = Join-Path $env:RUNNER_TEMP "$name.zip"
           Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip
