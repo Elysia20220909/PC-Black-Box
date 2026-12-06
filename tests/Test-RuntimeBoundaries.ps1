@@ -114,6 +114,9 @@ namespace PcBlackBox.RuntimeBoundary
         public static extern IntPtr OpenProcess(uint desiredAccess, bool inheritHandle, uint processId);
 
         [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern IntPtr OpenThread(uint desiredAccess, bool inheritHandle, uint threadId);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool GetProcessMitigationPolicy(
             IntPtr process,
@@ -142,6 +145,21 @@ function Open-TestProcess {
     )
 
     $handle = [PcBlackBox.RuntimeBoundary.NativeMethods]::OpenProcess($Access, $false, $ProcessId)
+    $lastError = [Runtime.InteropServices.Marshal]::GetLastPInvokeError()
+    [pscustomobject]@{
+        Handle = $handle
+        Allowed = $handle -ne [IntPtr]::Zero
+        Win32Error = $lastError
+    }
+}
+
+function Open-TestThread {
+    param(
+        [Parameter(Mandatory)][uint32] $ThreadId,
+        [Parameter(Mandatory)][uint32] $Access
+    )
+
+    $handle = [PcBlackBox.RuntimeBoundary.NativeMethods]::OpenThread($Access, $false, $ThreadId)
     $lastError = [Runtime.InteropServices.Marshal]::GetLastPInvokeError()
     [pscustomobject]@{
         Handle = $handle
@@ -284,6 +302,53 @@ try
         {
             Close-TestHandle -Handle $result.Handle
         }
+    }
+
+    $target.Refresh()
+    $targetThreads = @($target.Threads | ForEach-Object { [uint32]$_.Id })
+    if ($targetThreads.Count -eq 0)
+    {
+        throw 'No target threads were observed for thread DACL verification.'
+    }
+
+    $threadAccessTests = @(
+        [pscustomobject]@{ Name = 'THREAD_SET_CONTEXT'; Mask = [uint32]0x0010; Expected = $false },
+        [pscustomobject]@{ Name = 'THREAD_GET_CONTEXT'; Mask = [uint32]0x0008; Expected = $false },
+        [pscustomobject]@{ Name = 'THREAD_SUSPEND_RESUME'; Mask = [uint32]0x0002; Expected = $false },
+        [pscustomobject]@{ Name = 'THREAD_ALL_ACCESS'; Mask = [uint32]0x001FFFFF; Expected = $false },
+        [pscustomobject]@{ Name = 'THREAD_QUERY_LIMITED_INFORMATION'; Mask = [uint32]0x0800; Expected = $true }
+    )
+    foreach ($test in $threadAccessTests)
+    {
+        $checkedThreads = 0
+        foreach ($threadId in $targetThreads)
+        {
+            $result = Open-TestThread -ThreadId $threadId -Access $test.Mask
+            try
+            {
+                # A transient runtime thread may exit between Refresh and OpenThread (ERROR_INVALID_PARAMETER = 87).
+                if (-not $result.Allowed -and $result.Win32Error -eq 87) { continue }
+                if ($result.Allowed -ne $test.Expected)
+                {
+                    throw "$($test.Name) on thread $threadId returned an unexpected access decision."
+                }
+                if (-not $test.Expected -and $result.Win32Error -ne 5)
+                {
+                    throw "$($test.Name) on thread $threadId failed without ERROR_ACCESS_DENIED (win32=$($result.Win32Error))."
+                }
+                $checkedThreads++
+            }
+            finally
+            {
+                Close-TestHandle -Handle $result.Handle
+            }
+        }
+        if ($checkedThreads -eq 0)
+        {
+            throw "$($test.Name) could not verify any live target thread."
+        }
+        $checks++
+        "THREAD_ACCESS name=$($test.Name) allowed=$($test.Expected.ToString().ToLowerInvariant()) threads=$checkedThreads"
     }
 
     $query = Open-TestProcess -ProcessId ([uint32]$target.Id) -Access ([uint32]0x1000)

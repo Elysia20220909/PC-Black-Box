@@ -21,12 +21,15 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 $repositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $assembly = Join-Path $repositoryRoot 'bin\Release\net10.0-windows10.0.17763.0\PC Black Box.dll'
 
-# Negative control: verify the unmodified product still rejects this elevated runner.
+# Negative control: verify the unmodified product still rejects this elevated runner while
+# continuing to report an enforced security baseline (refusal is a privilege decision, not a failed control).
 $refusal = @(& dotnet $assembly --security-status 2>&1)
 $refusalExit = $LASTEXITCODE
-if ($refusalExit -eq 0 -or -not ($refusal -match 'PC_BLACK_BOX_ELEVATION elevated=true refusing=true'))
+if ($refusalExit -eq 0 -or
+    -not ($refusal -match 'PC_BLACK_BOX_ELEVATION elevated=true refusing=true') -or
+    -not ($refusal -match 'PC_BLACK_BOX_SECURITY profile=SECURITY-BASELINE-2 enforced=true'))
 {
-    throw 'The elevated-launch refusal was not demonstrated.'
+    throw 'The elevated-launch refusal was not demonstrated with an enforced baseline posture.'
 }
 'ELEVATION_REFUSAL verified=true'
 

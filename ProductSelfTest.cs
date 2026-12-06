@@ -54,6 +54,8 @@ internal static partial class ProductSelfTest
             Require(TestArchiveEntryFloodPreflight(), ref checks);
             Require(TestUnderreportedArchivePreflight(), ref checks);
             Require(TestAmbiguousEndRecordPreflight(), ref checks);
+            Require(TestInnerEocdInCommentIsRejected(), ref checks);
+            Require(TestAmbiguousZip64SentinelIsRejected(), ref checks);
             SecurityPosture posture = WindowsProcessHardening.Current;
             Require(posture.IsEnforced, ref checks);
             Require(posture.Controls.Select(control => control.Code).Distinct(StringComparer.Ordinal).Count() == posture.Controls.Count, ref checks);
@@ -62,8 +64,10 @@ internal static partial class ProductSelfTest
             Require(posture.RequiredCount + posture.ReinforcementCount == posture.Controls.Count, ref checks);
             Require(posture.ReinforcementEnforcedCount <= posture.ReinforcementCount, ref checks);
             Require(!ProcessElevation.IsElevated, ref checks);
+            Require(TestProcessElevationSignalsFailClosed(), ref checks);
             Require(ProcessObjectLockdown.VerifyCurrentPolicy(), ref checks);
             Require(ProcessObjectLockdown.VerifyDistinctTokenOwnerModel(), ref checks);
+            Require(TestMainWindowInputGuards(), ref checks);
             Require(TestBaselineFailureMessage(), ref checks);
             Require(TestElevationRefusalMessage(), ref checks);
             Require(TestRuntimePatchFloor(), ref checks);
@@ -102,6 +106,7 @@ internal static partial class ProductSelfTest
             Require(FileInspector.IsActiveContentExtension(".LnK"), ref checks);
             Require(TestRiskBands(), ref checks);
             Require(TestReportOmitsAbsolutePathAndSanitizesCells(), ref checks);
+            Require(TestReportEscapesMarkdownInIndicatorMessages(), ref checks);
             Require(TestBatchReportOmitsTargetPaths(), ref checks);
             Require(TestBatchReportPreservesOrderAndFailures(), ref checks);
             Require(TestBatchSummaryDoesNotHideFailures(), ref checks);
@@ -138,7 +143,9 @@ internal static partial class ProductSelfTest
             Require(TestArchiveEntryCapReportsUnknownTotal(), ref checks);
             Require(TestHashLookupUrlFailsClosed(), ref checks);
             Require(TestShortcutCommandLineIsRead(), ref checks);
+            Require(TestShortcutLinkInfoSuffixAndNetworkTarget(), ref checks);
             Require(TestHostileShortcutFailsClosed(), ref checks);
+            Require(TestTruncatedShortcutStopsStringWalk(), ref checks);
             Require(TestOleCompoundIsScannedAndNeverComplete(), ref checks);
             Require(TestOleStorageTreeNamesVbaWithoutClaimingUnparsed(), ref checks);
             Require(TestOleCustomActionIsNamedAndKeptIncomplete(), ref checks);
@@ -188,6 +195,7 @@ internal static partial class ProductSelfTest
             Require(TestPrefixedArchiveBodyInspection(), ref checks);
             Require(TestPrefixedZip64IsRecognized(), ref checks);
             Require(TestPrefixedExtendedZip64IsRecognized(), ref checks);
+            Require(TestOutOfRangeFileTimeDoesNotAbortScan(), ref checks);
             Require(TestCanceledInspectionReadsNothing(), ref checks);
             return new ProductSelfTestResult(true, checks);
         }
@@ -1413,7 +1421,9 @@ internal static partial class ProductSelfTest
                    file.Indicators.Any(indicator => indicator.Code.Equals("nested-archive-depth-limit", StringComparison.Ordinal)) &&
                    !file.ArchiveContentTotalKnown &&
                    file.InspectionLimited &&
-                   result.IsPartial;
+                   result.IsPartial &&
+                   Directory.GetFiles(directory).Length == 1 &&
+                   Directory.GetDirectories(directory).Length == 0;
         });
 
     private static bool TestNestedZipContentOutranksUnsupportedName() =>
@@ -1510,7 +1520,9 @@ internal static partial class ProductSelfTest
                    file.Indicators.Any(indicator => indicator.Code.Equals("nested-archive-count-limit", StringComparison.Ordinal)) &&
                    !file.ArchiveContentTotalKnown &&
                    file.InspectionLimited &&
-                   result.IsPartial;
+                   result.IsPartial &&
+                   Directory.GetFiles(directory).Length == 1 &&
+                   Directory.GetDirectories(directory).Length == 0;
         });
 
     private static bool TestInvalidNestedArchiveFailsClosed() =>
@@ -1530,7 +1542,9 @@ internal static partial class ProductSelfTest
                    file.Indicators.Any(indicator => indicator.Code.Equals("invalid-nested-archive", StringComparison.Ordinal)) &&
                    !file.ArchiveContentTotalKnown &&
                    file.InspectionLimited &&
-                   result.IsPartial;
+                   result.IsPartial &&
+                   Directory.GetFiles(directory).Length == 1 &&
+                   Directory.GetDirectories(directory).Length == 0;
         });
 
     private static bool TestNestedArchiveByteLimitFailsClosed() =>
@@ -1559,7 +1573,9 @@ internal static partial class ProductSelfTest
                    file.ArchiveContentScannedBytes == FileInspector.MaxNestedArchiveBytes + 1 &&
                    !file.ArchiveContentTotalKnown &&
                    file.InspectionLimited &&
-                   result.IsPartial;
+                   result.IsPartial &&
+                   Directory.GetFiles(directory).Length == 1 &&
+                   Directory.GetDirectories(directory).Length == 0;
         });
 
     private static bool TestLoneZipEndMarkerDoesNotClaimNestedArchive() =>
@@ -1617,12 +1633,13 @@ internal static partial class ProductSelfTest
                    result.Files[0].Indicators.All(indicator => !indicator.Code.Equals("invalid-archive", StringComparison.Ordinal));
         });
 
-    /// <summary>Confirms an already-canceled inspection ends without opening the target.</summary>
+    /// <summary>Confirms an already-canceled inspection ends without opening or reading the target.</summary>
     private static bool TestCanceledInspectionReadsNothing() =>
         WithFixtureDirectory(directory =>
         {
             string path = Path.Combine(directory, "cancel.txt");
             File.WriteAllText(path, "not read");
+            using var exclusiveLock = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
             using var cancellation = new CancellationTokenSource();
             cancellation.Cancel();
 

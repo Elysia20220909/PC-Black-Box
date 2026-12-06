@@ -5,26 +5,35 @@ using System.Security.Principal;
 namespace DestinyBlackBox;
 
 /// <summary>
-/// Replaces the default DACL on this process object so a later same-user OpenProcess request cannot
-/// read its memory, write to it, start a thread inside it, or duplicate its file handles. The bytes of
-/// an untrusted download live in this address space while it is being parsed. Handles obtained before
-/// this DACL is applied cannot be revoked; kernel and administrator access also remain out of scope.
+/// Replaces the default DACL on this process object and its threads so a later same-user OpenProcess
+/// or OpenThread request cannot read its memory, write to it, start a thread inside it, hijack a thread
+/// context or queue an APC, or duplicate its file handles. The bytes of an untrusted download live in
+/// this address space while it is being parsed. Handles obtained before this DACL is applied cannot be
+/// revoked; kernel and administrator access also remain out of scope.
 /// </summary>
 internal static class ProcessObjectLockdown
 {
     private const uint ProcessTerminate = 0x0001;
     private const uint ProcessQueryLimitedInformation = 0x1000;
+    private const uint ThreadQueryLimitedInformation = 0x0800;
     private const uint ReadControl = 0x00020000;
+    private const uint WriteDac = 0x00040000;
     private const uint Synchronize = 0x00100000;
     private const uint ProcessAllAccess = 0x001FFFFF;
+    private const uint ThreadAllAccess = 0x001FFFFF;
 
     private const uint OwnerSecurityInformation = 0x00000001;
     private const uint DaclSecurityInformation = 0x00000004;
+    private const uint Th32csSnapThread = 0x00000004;
     private const int ErrorInsufficientBuffer = 122;
 
-    /// <summary>What the owning user keeps: see it in Task Manager, wait on it, and end it.</summary>
+    /// <summary>What the owning user keeps on the process: see it in Task Manager, wait on it, and end it.</summary>
     private const uint OwnerRetainedAccess =
         ProcessTerminate | ProcessQueryLimitedInformation | ReadControl | Synchronize;
+
+    /// <summary>What the owning user keeps on threads: query basic info and wait, never suspend/hijack/APC.</summary>
+    private const uint ThreadOwnerRetainedAccess =
+        ThreadQueryLimitedInformation | ReadControl | Synchronize;
 
     internal static SecurityControlState Apply()
     {
@@ -41,26 +50,108 @@ internal static class ProcessObjectLockdown
             // Windows grants an object owner, so the owning user cannot simply rewrite this DACL back.
             var ownerRights = new SecurityIdentifier("S-1-3-4");
 
-            var descriptor = new RawSecurityDescriptor(
-                ControlFlags.DiscretionaryAclPresent | ControlFlags.SelfRelative,
-                owner: expectedOwner,
-                group: null,
-                systemAcl: null,
-                discretionaryAcl: CreateExpectedAcl(system, user, ownerRights));
-
-            byte[] binaryForm = new byte[descriptor.BinaryLength];
-            descriptor.GetBinaryForm(binaryForm, 0);
-
-            if (!SetKernelObjectSecurity(GetCurrentProcess(), DaclSecurityInformation, binaryForm))
+            byte[] processDescriptor = BuildDescriptorBytes(expectedOwner, CreateExpectedAcl(system, user, ownerRights));
+            if (!SetKernelObjectSecurity(GetCurrentProcess(), DaclSecurityInformation, processDescriptor))
             {
                 return SecurityControlState.NotEnforced;
             }
 
-            return StateOf(VerifyExpectedPolicy(system, user, ownerRights, expectedOwner));
+            byte[] threadDescriptor = BuildDescriptorBytes(expectedOwner, CreateExpectedThreadAcl(system, user, ownerRights));
+            if (!SetKernelObjectSecurity(GetCurrentThread(), DaclSecurityInformation, threadDescriptor))
+            {
+                return SecurityControlState.NotEnforced;
+            }
+
+            ApplyThreadDescriptorToProcessThreads(threadDescriptor);
+
+            return StateOf(
+                VerifyExpectedPolicy(GetCurrentProcess(), system, user, ownerRights, expectedOwner, ProcessAllAccess, OwnerRetainedAccess) &&
+                VerifyExpectedPolicy(GetCurrentThread(), system, user, ownerRights, expectedOwner, ThreadAllAccess, ThreadOwnerRetainedAccess));
         }
         catch
         {
             return SecurityControlState.NotEnforced;
+        }
+    }
+
+    /// <summary>
+    /// Tightens the DACL on the current thread and any additional threads spawned after startup
+    /// (for example ThreadPool inspection workers or WPF threads). Idempotent: already-locked threads
+    /// simply deny WRITE_DAC and stay locked.
+    /// </summary>
+    internal static void LockProcessThreads()
+    {
+        try
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            SecurityIdentifier? user = identity.User;
+            if (user is null) return;
+
+            SecurityIdentifier expectedOwner = ExpectedOwnerOf(identity, user);
+            var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+            var ownerRights = new SecurityIdentifier("S-1-3-4");
+            byte[] threadDescriptor = BuildDescriptorBytes(expectedOwner, CreateExpectedThreadAcl(system, user, ownerRights));
+
+            // Always try the current pseudo-handle first so the active thread is locked immediately.
+            _ = SetKernelObjectSecurity(GetCurrentThread(), DaclSecurityInformation, threadDescriptor);
+            ApplyThreadDescriptorToProcessThreads(threadDescriptor);
+        }
+        catch
+        {
+        }
+    }
+
+    private static byte[] BuildDescriptorBytes(SecurityIdentifier expectedOwner, RawAcl acl)
+    {
+        var descriptor = new RawSecurityDescriptor(
+            ControlFlags.DiscretionaryAclPresent | ControlFlags.SelfRelative,
+            owner: expectedOwner,
+            group: null,
+            systemAcl: null,
+            discretionaryAcl: acl);
+
+        byte[] binaryForm = new byte[descriptor.BinaryLength];
+        descriptor.GetBinaryForm(binaryForm, 0);
+        return binaryForm;
+    }
+
+    private static void ApplyThreadDescriptorToProcessThreads(byte[] threadDescriptor)
+    {
+        uint currentProcessId = unchecked((uint)Environment.ProcessId);
+        uint currentThreadId = GetCurrentThreadId();
+        IntPtr snapshot = CreateToolhelp32Snapshot(Th32csSnapThread, 0);
+        if (snapshot == IntPtr.Zero || snapshot == new IntPtr(-1)) return;
+
+        try
+        {
+            var entry = new ThreadEntry32 { Size = (uint)Marshal.SizeOf<ThreadEntry32>() };
+            if (!Thread32First(snapshot, ref entry)) return;
+
+            do
+            {
+                if (entry.OwnerProcessId == currentProcessId && entry.ThreadId != currentThreadId)
+                {
+                    IntPtr thread = OpenThread(WriteDac | ReadControl, false, entry.ThreadId);
+                    if (thread != IntPtr.Zero)
+                    {
+                        try
+                        {
+                            _ = SetKernelObjectSecurity(thread, DaclSecurityInformation, threadDescriptor);
+                        }
+                        finally
+                        {
+                            _ = CloseHandle(thread);
+                        }
+                    }
+                }
+
+                entry.Size = (uint)Marshal.SizeOf<ThreadEntry32>();
+            }
+            while (Thread32Next(snapshot, ref entry));
+        }
+        finally
+        {
+            _ = CloseHandle(snapshot);
         }
     }
 
@@ -85,11 +176,12 @@ internal static class ProcessObjectLockdown
             SecurityIdentifier? user = identity.User;
             if (user is null) return false;
 
-            return VerifyExpectedPolicy(
-                new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
-                user,
-                new SecurityIdentifier("S-1-3-4"),
-                ExpectedOwnerOf(identity, user));
+            var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+            var ownerRights = new SecurityIdentifier("S-1-3-4");
+            SecurityIdentifier expectedOwner = ExpectedOwnerOf(identity, user);
+
+            return VerifyExpectedPolicy(GetCurrentProcess(), system, user, ownerRights, expectedOwner, ProcessAllAccess, OwnerRetainedAccess) &&
+                   VerifyExpectedPolicy(GetCurrentThread(), system, user, ownerRights, expectedOwner, ThreadAllAccess, ThreadOwnerRetainedAccess);
         }
         catch
         {
@@ -100,12 +192,26 @@ internal static class ProcessObjectLockdown
     private static RawAcl CreateExpectedAcl(
         SecurityIdentifier system,
         SecurityIdentifier user,
-        SecurityIdentifier ownerRights)
+        SecurityIdentifier ownerRights) =>
+        CreateThreeEntryAcl(system, user, ownerRights, ProcessAllAccess, OwnerRetainedAccess);
+
+    private static RawAcl CreateExpectedThreadAcl(
+        SecurityIdentifier system,
+        SecurityIdentifier user,
+        SecurityIdentifier ownerRights) =>
+        CreateThreeEntryAcl(system, user, ownerRights, ThreadAllAccess, ThreadOwnerRetainedAccess);
+
+    private static RawAcl CreateThreeEntryAcl(
+        SecurityIdentifier system,
+        SecurityIdentifier user,
+        SecurityIdentifier ownerRights,
+        uint systemMask,
+        uint ownerRetainedMask)
     {
         var acl = new RawAcl(GenericAcl.AclRevision, 3);
-        acl.InsertAce(0, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, unchecked((int)ProcessAllAccess), system, false, null));
-        acl.InsertAce(1, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, unchecked((int)OwnerRetainedAccess), user, false, null));
-        acl.InsertAce(2, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, unchecked((int)OwnerRetainedAccess), ownerRights, false, null));
+        acl.InsertAce(0, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, unchecked((int)systemMask), system, false, null));
+        acl.InsertAce(1, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, unchecked((int)ownerRetainedMask), user, false, null));
+        acl.InsertAce(2, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, unchecked((int)ownerRetainedMask), ownerRights, false, null));
         return acl;
     }
 
@@ -128,18 +234,21 @@ internal static class ProcessObjectLockdown
             systemAcl: null,
             discretionaryAcl: CreateExpectedAcl(system, user, ownerRights));
 
-        return MatchesExpectedPolicy(descriptor, system, user, ownerRights, tokenOwner) &&
-               !MatchesExpectedPolicy(descriptor, system, user, ownerRights, user);
+        return MatchesExpectedPolicy(descriptor, system, user, ownerRights, tokenOwner, ProcessAllAccess, OwnerRetainedAccess) &&
+               !MatchesExpectedPolicy(descriptor, system, user, ownerRights, user, ProcessAllAccess, OwnerRetainedAccess);
     }
 
     private static bool VerifyExpectedPolicy(
+        IntPtr handle,
         SecurityIdentifier system,
         SecurityIdentifier user,
         SecurityIdentifier ownerRights,
-        SecurityIdentifier expectedOwner)
+        SecurityIdentifier expectedOwner,
+        uint expectedSystemMask,
+        uint expectedOwnerRetainedMask)
     {
-        if (!TryReadSecurityDescriptor(out RawSecurityDescriptor? descriptor) || descriptor is null) return false;
-        return MatchesExpectedPolicy(descriptor, system, user, ownerRights, expectedOwner);
+        if (!TryReadSecurityDescriptor(handle, out RawSecurityDescriptor? descriptor) || descriptor is null) return false;
+        return MatchesExpectedPolicy(descriptor, system, user, ownerRights, expectedOwner, expectedSystemMask, expectedOwnerRetainedMask);
     }
 
     private static bool MatchesExpectedPolicy(
@@ -147,7 +256,9 @@ internal static class ProcessObjectLockdown
         SecurityIdentifier system,
         SecurityIdentifier user,
         SecurityIdentifier ownerRights,
-        SecurityIdentifier expectedOwner)
+        SecurityIdentifier expectedOwner,
+        uint expectedSystemMask,
+        uint expectedOwnerRetainedMask)
     {
         if (descriptor.Owner != expectedOwner) return false;
 
@@ -164,15 +275,15 @@ internal static class ProcessObjectLockdown
             if (common.AceQualifier != AceQualifier.AccessAllowed || common.AceFlags != AceFlags.None) return false;
 
             uint mask = unchecked((uint)common.AccessMask);
-            if (common.SecurityIdentifier == system && !systemSeen && mask == ProcessAllAccess)
+            if (common.SecurityIdentifier == system && !systemSeen && mask == expectedSystemMask)
             {
                 systemSeen = true;
             }
-            else if (common.SecurityIdentifier == user && !userSeen && mask == OwnerRetainedAccess)
+            else if (common.SecurityIdentifier == user && !userSeen && mask == expectedOwnerRetainedMask)
             {
                 userSeen = true;
             }
-            else if (common.SecurityIdentifier == ownerRights && !ownerRightsSeen && mask == OwnerRetainedAccess)
+            else if (common.SecurityIdentifier == ownerRights && !ownerRightsSeen && mask == expectedOwnerRetainedMask)
             {
                 ownerRightsSeen = true;
             }
@@ -185,13 +296,12 @@ internal static class ProcessObjectLockdown
         return systemSeen && userSeen && ownerRightsSeen;
     }
 
-    private static bool TryReadSecurityDescriptor(out RawSecurityDescriptor? descriptor)
+    private static bool TryReadSecurityDescriptor(IntPtr handle, out RawSecurityDescriptor? descriptor)
     {
         descriptor = null;
-        IntPtr process = GetCurrentProcess();
         uint requestedInformation = OwnerSecurityInformation | DaclSecurityInformation;
 
-        if (GetKernelObjectSecurity(process, requestedInformation, null, 0, out uint required))
+        if (GetKernelObjectSecurity(handle, requestedInformation, null, 0, out uint required))
         {
             return false;
         }
@@ -201,7 +311,7 @@ internal static class ProcessObjectLockdown
         }
 
         byte[] buffer = new byte[required];
-        if (!GetKernelObjectSecurity(process, requestedInformation, buffer, required, out _))
+        if (!GetKernelObjectSecurity(handle, requestedInformation, buffer, required, out _))
         {
             return false;
         }
@@ -215,6 +325,30 @@ internal static class ProcessObjectLockdown
 
     [DllImport("kernel32.dll")]
     private static extern IntPtr GetCurrentProcess();
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentThread();
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint processId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool Thread32First(IntPtr snapshot, ref ThreadEntry32 entry);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool Thread32Next(IntPtr snapshot, ref ThreadEntry32 entry);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenThread(uint desiredAccess, [MarshalAs(UnmanagedType.Bool)] bool inheritHandle, uint threadId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseHandle(IntPtr handle);
 
     [DllImport("advapi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -231,4 +365,16 @@ internal static class ProcessObjectLockdown
         byte[]? securityDescriptor,
         uint length,
         out uint lengthNeeded);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ThreadEntry32
+    {
+        public uint Size;
+        public uint Usage;
+        public uint ThreadId;
+        public uint OwnerProcessId;
+        public int BasePriority;
+        public int DeltaPriority;
+        public uint Flags;
+    }
 }

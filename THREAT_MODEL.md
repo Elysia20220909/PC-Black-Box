@@ -20,7 +20,7 @@ PC Black Box gives the owner prioritized evidence about an untrusted local downl
 - The target is never launched, loaded as code, repaired, moved, quarantined, or deleted.
 - Inspection does not continue unless every required control in `SECURITY-BASELINE-2` is enforced.
 - The process holds none of the standard .NET network-transport assemblies used by this source tree; loading one terminates it.
-- After lockdown, new same-user access requests cannot read or write this process's memory, start a thread in it, or duplicate its handles.
+- After lockdown, new same-user access requests cannot read or write this process's memory, start a thread in it, hijack or suspend its locked threads, or duplicate its handles.
 - Parsing uses a stable no-follow handle with no write or delete sharing.
 - File identity is checked again after parsing and before a result is trusted.
 - Directory identity and write time are checked after enumeration and again after file inspection.
@@ -33,7 +33,7 @@ PC Black Box gives the owner prioritized evidence about an untrusted local downl
 - Decompression may enter the framework's native inflater only after DLL discovery has excluded the target and current directory. Compressed input, expanded output, and elapsed time remain bounded at the managed edge; native inflater correctness is a trusted runtime dependency rather than a claim made by this source tree.
 - Report target metadata uses display names and target-relative file paths, without adding the selected target's absolute path. Display names, source hosts, hashes, and input-held evidence remain and can identify a person or contain absolute paths; this is not report anonymization. Batch schema v2 removes `targets[].path`; target array order remains input order, including duplicate names and failed targets. Empty or drive-root display names use the fixed label `target`.
 - No administrator privilege, UIAccess, external lookup, or child process is required. An elevated
-  launch is refused rather than accommodated.
+  launch (whether via the Administrators role or an elevated token such as Backup Operators) is refused rather than accommodated.
 
 ## Security baseline
 
@@ -59,8 +59,9 @@ and reported as `unavailable` where it does not. Reinforcements are displayed, n
 13. Critical-error dialogs disabled and verified.
 14. Heap corruption terminates the process instead of continuing in an attacker-influenced allocator state.
 15. No standard .NET network-transport assembly is loaded, and a later load of one terminates the process.
-16. The process object's DACL denies newly requested memory read, memory write, thread creation, and
-    handle duplication rights to same-user callers, including the implicit rights of the object owner.
+16. The process object's DACL and locked thread DACLs deny newly requested memory read, memory write,
+    thread creation, thread context/APC/suspend rights, and handle duplication rights to same-user callers,
+    including the implicit rights of the object owner.
 
 ### Reinforcement tier — four controls, applied where the platform allows
 
@@ -80,8 +81,10 @@ and reported as `unavailable` where it does not. Reinforcements are displayed, n
 
 - Both report writers reject destinations over or inside their selected targets. The batch API requires all original input paths, including failed inspections; unknown target type does not remove containment protection. Every comparison uses normalized paths and separator boundaries, including drive roots. All targets are checked before creating any output or temporary file.
 - A batch target boundary must be a verifiable local-drive path. Its existing file/directory or nearest existing ancestor is checked with the no-follow reader and final-handle path matching. Ambiguous trailing dots/spaces, reparse points, and access/sharing failures stop the save. A missing target can still be reported when its boundary is verifiable and the destination is outside it. These checks do not prove every filesystem alias or atomically prevent concurrent replacement between validation and writing.
-- Heap termination on corruption has no query API in Windows. The `HeapSetInformation` result is the
-  only available confirmation; every other control in both tiers is read back from the kernel.
+- Heap termination on corruption (`HeapSetInformation`) and the DLL search restrictions
+  (`SetDefaultDllDirectories`, `SetDllDirectoryW`) have no kernel read-back API in Windows, so their API
+  return values are the available confirmation. `regex-timeout` and `managed-network-transport-absent`
+  verify managed runtime/AppDomain state; every other control in both tiers is read back from the kernel.
 - The network control blocks the assemblies that can actually move bytes — sockets, MsQuic, the DNS
   resolver, HTTP, mail, ping, and WebSockets. The request-shaped layers above them
   (`System.Net.Requests`, `System.Net.WebClient`, `System.Net.ServicePoint`, `System.Net.Security`)
@@ -96,8 +99,9 @@ and reported as `unavailable` where it does not. Reinforcements are displayed, n
   servicing updates is part of the deployment boundary. Startup refuses a runtime outside the .NET 10 line
   or below the patch floor in `RuntimePatchFloor` (10.0.15) before any inspection mode runs; the floor is
   raised by hand when a servicing release carries security fixes.
-- A process DACL affects later access checks. Windows does not revoke a full-access handle already
-  returned to a launcher or held before lockdown, so a hostile launcher is outside this boundary.
+- Process and thread DACLs affect later access checks. Windows does not revoke full-access handles already
+  returned to a launcher or held before lockdown, and runtime threads created concurrently after startup are
+  tightened on inspection entry rather than atomically at OS thread creation; a hostile launcher remains outside this boundary.
 - The inspection path refuses to run unless the required tier is enforced, and a standard test host
   cannot satisfy that: `vstest` reaches its runner over a socket, so the host has already loaded
   `System.Net.Sockets` and the managed-transport control reports `not-enforced` before the first test
@@ -118,7 +122,7 @@ and reported as `unavailable` where it does not. Reinforcements are displayed, n
 - A local low-integrity or network location attempting to inject a native image.
 - A malicious working directory attempting DLL preloading.
 - A same-user process that tries to read inspected bytes out of this process's memory, patch its code,
-  start a thread inside it, or steal its open file handles.
+  start a thread inside it, hijack/suspend its threads, or steal its open file handles.
 - A same-user process that tries to rewrite this process's DACL by way of implicit owner rights.
 - Any standard .NET code path that would give the process a managed network transport after startup.
 - An accidental operator action that selects a network, device, alternate-stream, or linked path.
@@ -150,7 +154,9 @@ would break the running product, and a control that cannot stay on is worse than
 - Targeting and apphost packs are outside the lock file. `tests/Test-PackIntegrity.ps1` compares every pack NuGet downloaded or MSBuild resolved with `tests/pack-manifest.json` (version, `.nupkg` SHA-512 and content hash). A pack the SDK supplies from its own `packs` folder can be checked only for version and location; it is reported as `source=sdk-packs` and trusted as part of the SDK installation. The pack versions follow the SDK, not this repository: a .NET servicing release that moves the SDK or the hosted image to a newer pack turns this gate red until `tests/pack-manifest.json` is refreshed and re-verified. That failure is the intended signal, not a flake.
 - Both integrity scripts first reject tampered copies or synthetic fixtures, so a checker that stopped rejecting fails before its verdict on the real files counts.
 - Two builds of the committed HEAD with `-p:DebugType=none`, from archive copies at different paths given the same `-p:SourceRevisionId`, must produce a byte-identical `PC Black Box.dll` (`tests/Test-ReproducibleBuild.ps1`). This shows a deterministic build with one SDK on one runner, not that another machine's build matches.
-- The release workflow builds the shipped ZIP, so it runs every gate script that Windows CI runs before it packages anything. `tests/Test-WorkflowGates.ps1` compares the two workflow files and fails when the release workflow invokes fewer gate scripts or packages before the last one. It compares script names only: it does not check a step's arguments, the build options, or that the hosted runner executed the step.
+- The release workflow builds the shipped ZIP, so it runs every gate script that Windows CI runs before it invokes `gh release create`. `tests/Test-WorkflowGates.ps1` compares the two workflow files and fails when the release workflow invokes fewer gate scripts or places `gh release create` before the last one. It compares script names only: it does not check a step's arguments, the build options, or that the hosted runner executed the step.
+- Formatting and clean-tree gates: Windows CI runs `dotnet format --verify-no-changes` on both the product and boundary-probe projects, and both Windows CI and the release workflow fail if `git diff --exit-code` or `git ls-files --others --exclude-standard` reports any tracked or untracked change after verification.
+- Hosted standard-user and runtime-floor gates: Windows CI and the release workflow run `tests/Invoke-HostedRuntimeGates.ps1`, which verifies elevated launch refusal (including `enforced=true`), provisions a disposable standard user, downloads pinned .NET runtime fixtures via `tests/Get-RuntimeFloorFixtures.ps1` to verify `tests/Test-RuntimeFloor.ps1`, runs `tests/Test-ProductGates.ps1` as that standard user, and confirms account removal via `tests/Test-HostedAccountCleanup.ps1`.
 - Dependency audit must report no advisory at any severity, direct or transitive.
 - Runtime `--security-status` result must be `enforced=true` with every required control present, and must
   print one `control=… tier=… state=…` line per control for independent review.
@@ -167,10 +173,12 @@ would break the running product, and a control that cannot stay on is worse than
 - A fail-closed startup dialog must name the required controls that did not verify, in either language,
   and must name nothing else: no reinforcement lines, no enforced controls, and no text from a target.
 - An external same-user process must be denied `PROCESS_VM_READ`, `PROCESS_VM_WRITE`,
-  `PROCESS_CREATE_THREAD`, and `PROCESS_DUP_HANDLE` against a running instance, while
-  `PROCESS_QUERY_LIMITED_INFORMATION` still succeeds so the operator keeps Task Manager visibility.
-- `tests/Test-RuntimeBoundaries.ps1` must reproduce that access check, read back the combined
-  side-channel flags, and prove that loading `System.Net.Sockets` terminates a separate probe through
+  `PROCESS_CREATE_THREAD`, and `PROCESS_DUP_HANDLE` against a running instance, and denied
+  `THREAD_SET_CONTEXT`, `THREAD_GET_CONTEXT`, `THREAD_SUSPEND_RESUME`, and `THREAD_ALL_ACCESS` against its
+  locked threads, while `PROCESS_QUERY_LIMITED_INFORMATION` and `THREAD_QUERY_LIMITED_INFORMATION` still
+  succeed so the operator keeps Task Manager visibility.
+- `tests/Test-RuntimeBoundaries.ps1` must reproduce those process and thread access checks, read back the
+  combined side-channel flags, and prove that loading `System.Net.Sockets` terminates a separate probe through
   the managed network guard. Its product-DLL test host passes the normal elevation and required-posture
   checks without creating a window; it does not verify GUI or EXE/apphost-specific startup behavior.
 - Target-free `--self-test` must pass product query, sanitization, report, baseline, directory-budget, ZIP, ZIP64, and ambiguous-record checks.

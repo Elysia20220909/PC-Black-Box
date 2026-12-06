@@ -167,7 +167,7 @@ public static class SecurityPolicy
         url = String.Empty;
         if (sha256 is null || sha256.Length != 64) return false;
 
-        char[] normalized = new char[64];
+        Span<char> normalized = stackalloc char[64];
         for (int index = 0; index < 64; index++)
         {
             char character = sha256[index];
@@ -185,11 +185,18 @@ public static class SecurityPolicy
             }
         }
 
-        url = "https://www.virustotal.com/gui/file/" + new string(normalized);
+        url = String.Concat("https://www.virustotal.com/gui/file/", normalized);
         return true;
     }
 
-    public static bool ContainsDirectionalOrInvisibleControl(string value) => value.Any(IsDirectionalOrInvisibleControl);
+    public static bool ContainsDirectionalOrInvisibleControl(string value)
+    {
+        for (int index = 0; index < value.Length; index++)
+        {
+            if (IsDirectionalOrInvisibleControl(value[index])) return true;
+        }
+        return false;
+    }
 
     internal static bool WouldExceedCumulativeLimit(long consumedBytes, long nextBytes, long limitBytes) =>
         consumedBytes < 0 || nextBytes < 0 || limitBytes < 0 ||

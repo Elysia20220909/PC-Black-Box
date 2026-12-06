@@ -9,7 +9,7 @@ namespace DestinyBlackBox;
 
 internal readonly record struct SecureFileIdentity(ulong VolumeSerialNumber, ulong FileIdLow, ulong FileIdHigh);
 
-internal readonly record struct SecureFileSnapshot(long Length, DateTime LastWriteUtc, SecureFileIdentity Identity);
+internal readonly record struct SecureFileSnapshot(long Length, ulong LastWriteFileTime, SecureFileIdentity Identity);
 
 internal static class SecureFileReader
 {
@@ -130,7 +130,7 @@ internal static class SecureFileReader
                 extendedIdentity.FileIdHigh);
         }
 
-        return new SecureFileSnapshot((long)unsignedLength, DateTime.FromFileTimeUtc((long)fileTime), identity);
+        return new SecureFileSnapshot((long)unsignedLength, fileTime, identity);
     }
 
     private static NativeFileInformation ReadNativeInformation(SafeFileHandle handle)
