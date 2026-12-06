@@ -101,25 +101,37 @@ public sealed class FileAnalysis
     public bool InspectionLimited => Limits != InspectionLimit.None;
     public bool CapabilityScanApplicable { get; set; }
     public long CapabilityScannedBytes { get; set; }
+    private static readonly string[] SizeUnits = ["B", "KB", "MB", "GB", "TB"];
+
     internal long ObservedLength { get; set; }
-    internal DateTime ObservedLastWriteUtc { get; set; }
+    internal ulong ObservedLastWriteFileTime { get; set; }
     internal SecureFileIdentity ObservedIdentity { get; set; }
     public List<Indicator> Indicators { get; } = [];
-    public int RiskScore => Math.Clamp(Indicators.Sum(x => x.Score), 0, 100);
+    public int RiskScore
+    {
+        get
+        {
+            int sum = 0;
+            for (int index = 0; index < Indicators.Count; index++)
+            {
+                sum += Indicators[index].Score;
+            }
+            return Math.Clamp(sum, 0, 100);
+        }
+    }
     public string RiskCode => RiskBands.Code(RiskScore, Indicators.Count > 0);
     public string RiskDisplay => $"{RiskCode} {RiskScore}";
 
     public static string FormatSize(long bytes)
     {
-        string[] units = ["B", "KB", "MB", "GB", "TB"];
         double value = bytes;
         int unit = 0;
-        while (value >= 1024 && unit < units.Length - 1)
+        while (value >= 1024 && unit < SizeUnits.Length - 1)
         {
             value /= 1024;
             unit++;
         }
-        return $"{value.ToString("0.##", CultureInfo.InvariantCulture)} {units[unit]}";
+        return $"{value.ToString("0.##", CultureInfo.InvariantCulture)} {SizeUnits[unit]}";
     }
 }
 

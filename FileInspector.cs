@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -97,20 +98,95 @@ public sealed class FileInspector
         ".nupkg", ".vsix", ".odt", ".ods", ".odp", ".epub", ".xpi"
     };
 
-    private static readonly (string Code, Regex Pattern, int Score, string Ja, string En)[] CapabilityPatterns =
+    private static readonly HashSet<string> PeExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".exe", ".dll", ".sys", ".scr", ".com", ".cpl", ".ocx"
+    };
+
+    private static readonly HashSet<string> TextPriorityExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".txt", ".xml", ".json", ".config", ".ini", ".yml", ".yaml"
+    };
+
+    private static readonly HashSet<string> UnsupportedNestedContainerExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".rar", ".7z", ".gz", ".iso", ".img", ".cab"
+    };
+
+    private static readonly SearchValues<string> PdfActiveAnchors = SearchValues.Create(
+        ["/JavaScript", "/JS", "/OpenAction", "/Launch"],
+        StringComparison.OrdinalIgnoreCase);
+
+    // CultureInvariant case-folding maps U+017F (long s) to 's' and U+212A (Kelvin sign) to 'k'.
+    // Checking for either char keeps the ASCII SearchValues prefilter mathematically equivalent to Regex.
+    private static readonly SearchValues<char> ExoticCaseFoldChars = SearchValues.Create(['\u017F', '\u212A']);
+
+    private sealed record CapabilityRule(
+        string Code,
+        Regex Pattern,
+        string[] AnchorTexts,
+        SearchValues<string> Anchors,
+        int Score,
+        string Ja,
+        string En);
+
+    private static CapabilityRule CreateCapabilityRule(string code, string pattern, string[] anchors, int score, string ja, string en) =>
+        new(code, CreateCapabilityPattern(pattern), anchors, SearchValues.Create(anchors, StringComparison.OrdinalIgnoreCase), score, ja, en);
+
+    private static readonly CapabilityRule[] CapabilityPatterns =
     [
-        ("defender-change", CreateCapabilityPattern(@"(Add-MpPreference|Set-MpPreference|DisableRealtimeMonitoring|DisableBehaviorMonitoring|ExclusionPath|ExclusionProcess)"), 40, "Microsoft Defenderの設定変更能力", "Microsoft Defender configuration capability"),
-        ("process-injection", CreateCapabilityPattern(@"(WriteProcessMemory|CreateRemoteThread|VirtualAllocEx|QueueUserAPC|NtCreateThreadEx)"), 35, "他プロセスへの注入に関連するAPI", "APIs associated with process injection"),
-        ("credential-access", CreateCapabilityPattern(@"(Get-Credential|ConvertTo-SecureString|CredentialManager|mimikatz|lsass|Login Data|Cookies\\b)"), 25, "資格情報アクセスに関連する語句", "Terms associated with credential access"),
-        ("persistence", CreateCapabilityPattern(@"(Register-ScheduledTask|New-ScheduledTask|schtasks(?:\.exe)?|New-Service|sc(?:\.exe)?\s{1,256}create|CurrentVersion\\Run|Startup\\)"), 22, "永続化に利用できる処理", "Capability that can establish persistence"),
-        ("remote-download", CreateCapabilityPattern(@"(Invoke-WebRequest|Invoke-RestMethod|DownloadString|DownloadFile|Start-BitsTransfer|System\.Net\.WebClient|curl(?:\.exe)?\s{1,256}https?://|wget\s{1,256}https?://)"), 18, "外部からファイルやデータを取得する処理", "Capability to download files or data"),
-        ("encoded-command", CreateCapabilityPattern(@"[\s""'](?:-|/)e(?:n(?:c(?:o(?:d(?:e(?:d(?:c(?:o(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)?)?)?)?)?)?)?)?\s{1,8}[A-Za-z0-9+/=]{16,}"), 40, "Base64で符号化されたコマンドを実行する指定です", "A switch that runs a Base64-encoded command"),
-        ("hidden-window", CreateCapabilityPattern(@"((?:-|/)w(?:indowstyle)?\s{1,8}hidden|CreateNoWindow\s{0,8}=\s{0,8}true|WindowStyle\s{0,8}=\s{0,8}Hidden)"), 15, "実行中の画面を隠す指定です", "A switch that hides the window while it runs"),
-        ("obfuscation", CreateCapabilityPattern(@"(FromBase64String|-EncodedCommand|\bIEX\b|Invoke-Expression|GZipStream|DeflateStream)"), 17, "難読化または動的実行に使われる処理", "Capability associated with obfuscation or dynamic execution"),
-        ("shell-launch", CreateCapabilityPattern(@"(Start-Process|ProcessStartInfo|cmd(?:\.exe)?\s{1,256}/c|powershell(?:\.exe)?\s{1,256}-)"), 10, "別プロセスやシェルを起動する処理", "Capability to launch another process or shell"),
-        ("destructive-file", CreateCapabilityPattern(@"(Remove-Item|DeleteFile|rmdir\s{1,256}/s|del\s{1,256}/[fq])"), 9, "ファイル削除能力", "File-deletion capability"),
-        ("force-stop", CreateCapabilityPattern(@"(Stop-Process|TerminateProcess|taskkill(?:\.exe)?)"), 6, "プロセスを強制停止する能力", "Capability to terminate processes")
+        CreateCapabilityRule("defender-change", @"(Add-MpPreference|Set-MpPreference|DisableRealtimeMonitoring|DisableBehaviorMonitoring|ExclusionPath|ExclusionProcess)",
+            ["Add-MpPreference", "Set-MpPreference", "DisableRealtimeMonitoring", "DisableBehaviorMonitoring", "ExclusionPath", "ExclusionProcess"],
+            40, "Microsoft Defenderの設定変更能力", "Microsoft Defender configuration capability"),
+        CreateCapabilityRule("process-injection", @"(WriteProcessMemory|CreateRemoteThread|VirtualAllocEx|QueueUserAPC|NtCreateThreadEx)",
+            ["WriteProcessMemory", "CreateRemoteThread", "VirtualAllocEx", "QueueUserAPC", "NtCreateThreadEx"],
+            35, "他プロセスへの注入に関連するAPI", "APIs associated with process injection"),
+        CreateCapabilityRule("credential-access", @"(Get-Credential|ConvertTo-SecureString|CredentialManager|mimikatz|lsass|Login Data|Cookies\\b)",
+            ["Get-Credential", "ConvertTo-SecureString", "CredentialManager", "mimikatz", "lsass", "Login Data", "Cookies"],
+            25, "資格情報アクセスに関連する語句", "Terms associated with credential access"),
+        CreateCapabilityRule("persistence", @"(Register-ScheduledTask|New-ScheduledTask|schtasks(?:\.exe)?|New-Service|sc(?:\.exe)?\s{1,256}create|CurrentVersion\\Run|Startup\\)",
+            ["Register-ScheduledTask", "New-ScheduledTask", "schtasks", "New-Service", "create", @"CurrentVersion\Run", @"Startup\"],
+            22, "永続化に利用できる処理", "Capability that can establish persistence"),
+        CreateCapabilityRule("remote-download", @"(Invoke-WebRequest|Invoke-RestMethod|DownloadString|DownloadFile|Start-BitsTransfer|System\.Net\.WebClient|curl(?:\.exe)?\s{1,256}https?://|wget\s{1,256}https?://)",
+            ["Invoke-WebRequest", "Invoke-RestMethod", "DownloadString", "DownloadFile", "Start-BitsTransfer", "System.Net.WebClient", "http://", "https://"],
+            18, "外部からファイルやデータを取得する処理", "Capability to download files or data"),
+        CreateCapabilityRule("encoded-command", @"[\s""'](?:-|/)e(?:n(?:c(?:o(?:d(?:e(?:d(?:c(?:o(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)?)?)?)?)?)?)?)?\s{1,8}[A-Za-z0-9+/=]{16,}",
+            ["-e", "/e"],
+            40, "Base64で符号化されたコマンドを実行する指定です", "A switch that runs a Base64-encoded command"),
+        CreateCapabilityRule("hidden-window", @"((?:-|/)w(?:indowstyle)?\s{1,8}hidden|CreateNoWindow\s{0,8}=\s{0,8}true|WindowStyle\s{0,8}=\s{0,8}Hidden)",
+            ["hidden", "CreateNoWindow"],
+            15, "実行中の画面を隠す指定です", "A switch that hides the window while it runs"),
+        CreateCapabilityRule("obfuscation", @"(FromBase64String|-EncodedCommand|\bIEX\b|Invoke-Expression|GZipStream|DeflateStream)",
+            ["FromBase64String", "-EncodedCommand", "IEX", "Invoke-Expression", "GZipStream", "DeflateStream"],
+            17, "難読化または動的実行に使われる処理", "Capability associated with obfuscation or dynamic execution"),
+        CreateCapabilityRule("shell-launch", @"(Start-Process|ProcessStartInfo|cmd(?:\.exe)?\s{1,256}/c|powershell(?:\.exe)?\s{1,256}-)",
+            ["Start-Process", "ProcessStartInfo", "cmd", "powershell"],
+            10, "別プロセスやシェルを起動する処理", "Capability to launch another process or shell"),
+        CreateCapabilityRule("destructive-file", @"(Remove-Item|DeleteFile|rmdir\s{1,256}/s|del\s{1,256}/[fq])",
+            ["Remove-Item", "DeleteFile", "rmdir", "/f", "/q"],
+            9, "ファイル削除能力", "File-deletion capability"),
+        CreateCapabilityRule("force-stop", @"(Stop-Process|TerminateProcess|taskkill(?:\.exe)?)",
+            ["Stop-Process", "TerminateProcess", "taskkill"],
+            6, "プロセスを強制停止する能力", "Capability to terminate processes")
     ];
+
+    // Partition anchors into <=8-needle groups (sorted longest-first so 2-char needles do not
+    // degrade longer groups) to stay on .NET's SIMD Teddy SearchValues fast path (>1 GiB/s).
+    private static readonly SearchValues<string>[] CapabilityAnchorGroups = CapabilityPatterns
+        .SelectMany(rule => rule.AnchorTexts)
+        .OrderByDescending(anchor => anchor.Length)
+        .Chunk(8)
+        .Select(group => SearchValues.Create(group, StringComparison.OrdinalIgnoreCase))
+        .ToArray();
+
+    private static bool ContainsAnyCapabilityAnchor(ReadOnlySpan<char> span)
+    {
+        foreach (SearchValues<string> group in CapabilityAnchorGroups)
+        {
+            if (span.ContainsAny(group)) return true;
+        }
+        return false;
+    }
 
     private static Regex CreateCapabilityPattern(string pattern) => new(
         pattern,
@@ -125,16 +201,16 @@ public sealed class FileInspector
     public static bool IsActiveContentExtension(string? extension) => extension is not null && ActiveExtensions.Contains(extension);
 
     private readonly TimeProvider _clock;
-    private readonly Func<Regex, string, bool> _matchOleCapability;
+    private readonly Func<Regex, string, bool>? _customOleCapabilityMatcher;
 
-    public FileInspector() : this(TimeProvider.System, static (pattern, text) => pattern.IsMatch(text)) { }
+    public FileInspector() : this(TimeProvider.System, null) { }
 
     // Instance-scoped seams let self-tests exercise timeouts without weakening production limits
     // or changing global regex state while another inspection is running.
-    internal FileInspector(TimeProvider clock, Func<Regex, string, bool> matchOleCapability)
+    internal FileInspector(TimeProvider clock, Func<Regex, string, bool>? matchOleCapability)
     {
         _clock = clock;
-        _matchOleCapability = matchOleCapability;
+        _customOleCapabilityMatcher = matchOleCapability;
     }
 
     public Task<ScanResult> ScanAsync(string targetPath, IProgress<ScanProgress>? progress, CancellationToken cancellationToken)
@@ -144,6 +220,9 @@ public sealed class FileInspector
 
     private ScanResult ScanCore(string targetPath, IProgress<ScanProgress>? progress, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        ProcessObjectLockdown.LockProcessThreads();
+
         if (ProcessElevation.IsElevated)
         {
             throw new SecurityException("PC Black Box does not inspect files with administrator rights.");
@@ -401,19 +480,19 @@ public sealed class FileInspector
             RelativePath = SecurityPolicy.SanitizeText(rawRelativePath, 1024),
             Size = originalSnapshot.Length,
             ObservedLength = originalSnapshot.Length,
-            ObservedLastWriteUtc = originalSnapshot.LastWriteUtc,
+            ObservedLastWriteFileTime = originalSnapshot.LastWriteFileTime,
             ObservedIdentity = originalSnapshot.Identity
         };
 
         byte[] sample = ReadSampleAndHash(secureStream, analysis, cancellationToken);
         analysis.FileType = DetectFileType(sample, Path.GetExtension(path));
-        DetectAdditionalZipPayload(secureStream, analysis, cancellationToken);
+        DetectAdditionalZipPayload(secureStream, sample, analysis, cancellationToken);
         analysis.Entropy = CalculateEntropy(sample);
         ReadPeArchitecture(secureStream, analysis);
         ReadInternetZone(path, analysis);
         DetectNameAndTypeMismatch(analysis, sample, rawRelativePath);
         if (analysis.FileType == ShortcutType) InspectShortcut(secureStream, analysis);
-        DetectCapabilities(secureStream, analysis, capabilityBudget, cancellationToken);
+        DetectCapabilities(secureStream, sample, analysis, capabilityBudget, cancellationToken);
         InspectStructuredFormats(secureStream, analysis, archiveContentBudget, cancellationToken);
 
         if (ShouldCheckSignature(analysis))
@@ -444,36 +523,53 @@ public sealed class FileInspector
     {
         stream.Position = 0;
         using IncrementalHash hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        byte[] buffer = new byte[1024 * 1024];
-        using var sample = new MemoryStream(capacity: (int)Math.Min(SampleBytes, Math.Max(0, stream.Length)));
-        int read;
-        while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+        int expectedSampleLength = (int)Math.Min(SampleBytes, Math.Max(0, stream.Length));
+        byte[] sample = expectedSampleLength > 0 ? new byte[expectedSampleLength] : [];
+        int sampleFilled = 0;
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(1024 * 1024);
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            hasher.AppendData(buffer, 0, read);
-            if (sample.Length < SampleBytes)
+            int read;
+            while ((read = stream.Read(buffer, 0, Math.Min(buffer.Length, 1024 * 1024))) > 0)
             {
-                int toCopy = (int)Math.Min(read, SampleBytes - sample.Length);
-                sample.Write(buffer, 0, toCopy);
+                cancellationToken.ThrowIfCancellationRequested();
+                hasher.AppendData(buffer, 0, read);
+                if (sampleFilled < SampleBytes)
+                {
+                    int toCopy = Math.Min(read, SampleBytes - sampleFilled);
+                    if (sampleFilled + toCopy > sample.Length)
+                    {
+                        Array.Resize(ref sample, Math.Min(SampleBytes, Math.Max(sampleFilled + toCopy, sample.Length * 2)));
+                    }
+                    Buffer.BlockCopy(buffer, 0, sample, sampleFilled, toCopy);
+                    sampleFilled += toCopy;
+                }
             }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
         }
 
         analysis.Sha256 = Convert.ToHexString(hasher.GetHashAndReset());
-        return sample.ToArray();
+        if (sampleFilled == sample.Length) return sample;
+        Array.Resize(ref sample, sampleFilled);
+        return sample;
     }
 
     private static string DetectFileType(byte[] bytes, string extension)
     {
-        if (StartsWith(bytes, [0x4D, 0x5A])) return WindowsPeType;
-        if (StartsWith(bytes, [0x50, 0x4B, 0x03, 0x04]) || StartsWith(bytes, [0x50, 0x4B, 0x05, 0x06])) return ZipPackageType;
-        if (StartsWith(bytes, Encoding.ASCII.GetBytes("%PDF"))) return "PDF";
-        if (StartsWith(bytes, [0x7F, 0x45, 0x4C, 0x46])) return "ELF binary";
-        if (StartsWith(bytes, [0x52, 0x61, 0x72, 0x21])) return RarType;
-        if (StartsWith(bytes, [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C])) return SevenZipType;
-        if (StartsWith(bytes, [0x1F, 0x8B])) return GZipType;
-        if (StartsWith(bytes, [0x4D, 0x53, 0x43, 0x46])) return CabinetType;
+        ReadOnlySpan<byte> span = bytes;
+        if (StartsWith(span, [0x4D, 0x5A])) return WindowsPeType;
+        if (StartsWith(span, [0x50, 0x4B, 0x03, 0x04]) || StartsWith(span, [0x50, 0x4B, 0x05, 0x06])) return ZipPackageType;
+        if (StartsWith(span, "%PDF"u8)) return "PDF";
+        if (StartsWith(span, [0x7F, 0x45, 0x4C, 0x46])) return "ELF binary";
+        if (StartsWith(span, [0x52, 0x61, 0x72, 0x21])) return RarType;
+        if (StartsWith(span, [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C])) return SevenZipType;
+        if (StartsWith(span, [0x1F, 0x8B])) return GZipType;
+        if (StartsWith(span, [0x4D, 0x53, 0x43, 0x46])) return CabinetType;
         if (LooksLikeIsoImage(bytes)) return IsoImageType;
-        if (StartsWith(bytes, [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1])) return OleCompoundType;
+        if (StartsWith(span, [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1])) return OleCompoundType;
         if (ShortcutInspector.LooksLikeShortcut(bytes)) return ShortcutType;
         if (ZipPackageExtensions.Contains(extension)) return ZipPackageType;
         if (ScriptExtensions.Contains(extension)) return "Script / active text";
@@ -483,6 +579,7 @@ public sealed class FileInspector
 
     private static void DetectAdditionalZipPayload(
         FileStream stream,
+        byte[] sample,
         FileAnalysis analysis,
         CancellationToken cancellationToken)
     {
@@ -493,7 +590,7 @@ public sealed class FileInspector
 
         // A valid ZIP always terminates with an EOCD in this bounded tail. Avoid running the full
         // central-directory preflight on every ordinary file when the cheap terminal probe rules it out.
-        if (!HasZipLikeTerminalRecord(stream)) return;
+        if (!HasZipLikeTerminalRecord(stream, sample)) return;
 
         long originalPosition = stream.Position;
         try
@@ -540,32 +637,42 @@ public sealed class FileInspector
         }
     }
 
-    private static bool HasZipLikeTerminalRecord(Stream stream)
+    private static bool HasZipLikeTerminalRecord(Stream stream, byte[] sample)
     {
+        long streamLength = stream.Length;
+        int tailLength = checked((int)Math.Min(streamLength, EndOfCentralDirectoryLength + UInt16.MaxValue));
+        if (tailLength < sizeof(uint)) return false;
+
+        if (streamLength == sample.Length)
+        {
+            ReadOnlySpan<byte> inMemoryTail = sample.AsSpan(sample.Length - tailLength, tailLength);
+            return ContainsSignature(inMemoryTail, EndOfCentralDirectorySignature) ||
+                   ContainsSignature(inMemoryTail, Zip64EndOfCentralDirectoryLocatorSignature);
+        }
+
         long originalPosition = stream.Position;
+        byte[] tail = ArrayPool<byte>.Shared.Rent(tailLength);
         try
         {
-            int tailLength = checked((int)Math.Min(stream.Length, EndOfCentralDirectoryLength + UInt16.MaxValue));
-            if (tailLength < sizeof(uint)) return false;
-            byte[] tail = new byte[tailLength];
-            stream.Position = stream.Length - tailLength;
-            stream.ReadExactly(tail);
-            return ContainsSignature(tail, EndOfCentralDirectorySignature) ||
-                   ContainsSignature(tail, Zip64EndOfCentralDirectoryLocatorSignature);
+            Span<byte> tailSpan = tail.AsSpan(0, tailLength);
+            stream.Position = streamLength - tailLength;
+            stream.ReadExactly(tailSpan);
+            return ContainsSignature(tailSpan, EndOfCentralDirectorySignature) ||
+                   ContainsSignature(tailSpan, Zip64EndOfCentralDirectoryLocatorSignature);
         }
         finally
         {
+            ArrayPool<byte>.Shared.Return(tail);
             stream.Position = originalPosition;
         }
     }
 
     private static bool ContainsSignature(ReadOnlySpan<byte> bytes, uint signature)
     {
-        for (int index = 0; index <= bytes.Length - sizeof(uint); index++)
-        {
-            if (BinaryPrimitives.ReadUInt32LittleEndian(bytes[index..]) == signature) return true;
-        }
-        return false;
+        if (bytes.Length < sizeof(uint)) return false;
+        Span<byte> pattern = stackalloc byte[sizeof(uint)];
+        BinaryPrimitives.WriteUInt32LittleEndian(pattern, signature);
+        return bytes.IndexOf(pattern) >= 0;
     }
 
     internal const string WindowsPeType = "Windows PE";
@@ -586,7 +693,8 @@ public sealed class FileInspector
     private static bool LooksLikeIsoImage(byte[] bytes) =>
         bytes.Length >= 0x8006 && bytes.AsSpan(0x8001, 5).SequenceEqual("CD001"u8);
 
-    private static bool StartsWith(byte[] bytes, byte[] prefix) => bytes.Length >= prefix.Length && bytes.AsSpan(0, prefix.Length).SequenceEqual(prefix);
+    private static bool StartsWith(ReadOnlySpan<byte> bytes, ReadOnlySpan<byte> prefix) =>
+        bytes.Length >= prefix.Length && bytes[..prefix.Length].SequenceEqual(prefix);
 
     private static bool LooksLikeText(byte[] bytes)
     {
@@ -707,7 +815,7 @@ public sealed class FileInspector
             AddIndicator(analysis, new("danger", "double-extension", "文書や画像に見せる二重拡張子です", "A double extension makes active content look like a document or image", 40));
         }
 
-        if (analysis.FileType == WindowsPeType && !new[] { ".exe", ".dll", ".sys", ".scr", ".com", ".cpl", ".ocx" }.Contains(extension, StringComparer.OrdinalIgnoreCase))
+        if (analysis.FileType == WindowsPeType && !PeExtensions.Contains(extension))
         {
             AddIndicator(analysis, new("danger", "pe-extension-mismatch", "拡張子とWindows実行形式が一致しません", "The extension does not match the Windows executable format", 38));
         }
@@ -724,6 +832,7 @@ public sealed class FileInspector
 
     private static void DetectCapabilities(
         FileStream stream,
+        byte[] sample,
         FileAnalysis analysis,
         CapabilityScanBudget budget,
         CancellationToken cancellationToken)
@@ -737,93 +846,105 @@ public sealed class FileInspector
         if (!script && !pe && !structured) return;
 
         analysis.CapabilityScanApplicable = true;
-        if (stream.Length == 0) return;
+        long streamLength = stream.Length;
+        if (streamLength == 0) return;
 
         long remainingScanBytes = Math.Max(0, MaxCapabilityBytesPerScan - budget.BytesScanned);
-        long targetBytes = Math.Min(stream.Length, Math.Min(MaxCapabilityBytesPerFile, remainingScanBytes));
+        long targetBytes = Math.Min(streamLength, Math.Min(MaxCapabilityBytesPerFile, remainingScanBytes));
         if (targetBytes == 0)
         {
             LimitInspection(analysis, InspectionLimit.Content, new("watch", "capability-scan-budget", "能力語の内容走査が1回あたりの上限に達しました", "Capability content scanning reached the per-inspection budget", 8));
             return;
         }
 
-        stream.Position = 0;
-        byte[] buffer = new byte[CapabilityChunkBytes + CapabilityOverlapBytes];
+        bool fullWeight = script || analysis.FileType == ShortcutType;
+        bool isPdf = analysis.FileType == "PDF";
         var matchedCapabilities = new HashSet<string>(StringComparer.Ordinal);
         bool pdfActiveMatched = false;
-        int overlap = 0;
+        bool useSampleDirectly = streamLength == sample.Length;
+        int maxChunkSpan = useSampleDirectly
+            ? (int)Math.Min(targetBytes, CapabilityChunkBytes + CapabilityOverlapBytes)
+            : CapabilityChunkBytes + CapabilityOverlapBytes;
+        byte[]? rentedBuffer = useSampleDirectly ? null : ArrayPool<byte>.Shared.Rent(CapabilityChunkBytes + CapabilityOverlapBytes);
+        char[] charBuffer = ArrayPool<char>.Shared.Rent(Math.Max(1, maxChunkSpan));
         Stopwatch timer = Stopwatch.StartNew();
 
         try
         {
-            while (analysis.CapabilityScannedBytes < targetBytes)
+            if (useSampleDirectly)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (timer.Elapsed >= MaxCapabilityTimePerFile || budget.Elapsed + timer.Elapsed >= MaxCapabilityTimePerScan)
+                int offset = 0;
+                int limit = checked((int)targetBytes);
+                while (offset < limit)
                 {
-                    LimitInspection(analysis, InspectionLimit.Content, new("watch", "capability-scan-time", "能力語の内容走査が時間上限に達しました", "Capability content scanning reached its time limit", 8));
-                    return;
-                }
-
-                int requested = (int)Math.Min(CapabilityChunkBytes, targetBytes - analysis.CapabilityScannedBytes);
-                int read = stream.Read(buffer, overlap, requested);
-                if (read == 0) break;
-
-                analysis.CapabilityScannedBytes += read;
-                budget.BytesScanned += read;
-                int available = overlap + read;
-                string ascii = Encoding.Latin1.GetString(buffer, 0, available);
-                int evenUnicodeBytes = available & ~1;
-                string unicodeEven = evenUnicodeBytes >= 2 ? Encoding.Unicode.GetString(buffer, 0, evenUnicodeBytes) : String.Empty;
-                int oddUnicodeBytes = (available - 1) & ~1;
-                string unicodeOdd = oddUnicodeBytes >= 2 ? Encoding.Unicode.GetString(buffer, 1, oddUnicodeBytes) : String.Empty;
-                string searchable = ascii + "\n" + unicodeEven + "\n" + unicodeOdd;
-
-                foreach (var capability in CapabilityPatterns)
-                {
-                    if (matchedCapabilities.Contains(capability.Code)) continue;
-
-                    bool matched;
-                    try
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (timer.Elapsed >= MaxCapabilityTimePerFile || budget.Elapsed + timer.Elapsed >= MaxCapabilityTimePerScan)
                     {
-                        matched = capability.Pattern.IsMatch(searchable);
-                    }
-                    catch (RegexMatchTimeoutException)
-                    {
-                        LimitInspection(analysis, InspectionLimit.Content, new("watch", "regex-time-limit", "能力語の照合が時間上限に達しました", "Capability matching reached its time limit", 8));
+                        LimitInspection(analysis, InspectionLimit.Content, new("watch", "capability-scan-time", "能力語の内容走査が時間上限に達しました", "Capability content scanning reached its time limit", 8));
                         return;
                     }
-                    if (!matched) continue;
 
-                    matchedCapabilities.Add(capability.Code);
-                    int score = script || analysis.FileType == ShortcutType
-                        ? capability.Score
-                        : Math.Max(4, capability.Score / 2);
-                    AddIndicator(analysis, new(score >= 30 ? "danger" : "watch", capability.Code, capability.Ja, capability.En, score));
-                }
+                    int read = Math.Min(CapabilityChunkBytes, limit - offset);
+                    int windowStart = Math.Max(0, offset - CapabilityOverlapBytes);
+                    int windowLength = (offset + read) - windowStart;
+                    analysis.CapabilityScannedBytes += read;
+                    budget.BytesScanned += read;
 
-                if (analysis.FileType == "PDF" && !pdfActiveMatched)
-                {
-                    try
+                    if (!MatchFileCapabilityChunk(
+                        sample.AsSpan(windowStart, windowLength),
+                        charBuffer,
+                        analysis,
+                        fullWeight,
+                        isPdf,
+                        matchedCapabilities,
+                        ref pdfActiveMatched))
                     {
-                        if (PdfActivePattern.IsMatch(ascii))
-                        {
-                            pdfActiveMatched = true;
-                            AddIndicator(analysis, new("watch", "pdf-active-action", "PDFにJavaScriptまたは自動起動アクションの兆候があります", "The PDF contains an indicator of JavaScript or an automatic launch action", 28));
-                        }
-                    }
-                    catch (RegexMatchTimeoutException)
-                    {
-                        LimitInspection(analysis, InspectionLimit.Content, new("watch", "regex-time-limit", "PDF能力語の照合が時間上限に達しました", "PDF capability matching reached its time limit", 8));
                         return;
                     }
-                }
 
-                overlap = Math.Min(CapabilityOverlapBytes, available);
-                Buffer.BlockCopy(buffer, available - overlap, buffer, 0, overlap);
+                    offset += read;
+                }
+            }
+            else
+            {
+                stream.Position = 0;
+                byte[] buffer = rentedBuffer!;
+                int overlap = 0;
+                while (analysis.CapabilityScannedBytes < targetBytes)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (timer.Elapsed >= MaxCapabilityTimePerFile || budget.Elapsed + timer.Elapsed >= MaxCapabilityTimePerScan)
+                    {
+                        LimitInspection(analysis, InspectionLimit.Content, new("watch", "capability-scan-time", "能力語の内容走査が時間上限に達しました", "Capability content scanning reached its time limit", 8));
+                        return;
+                    }
+
+                    int requested = (int)Math.Min(CapabilityChunkBytes, targetBytes - analysis.CapabilityScannedBytes);
+                    int read = stream.Read(buffer, overlap, requested);
+                    if (read == 0) break;
+
+                    analysis.CapabilityScannedBytes += read;
+                    budget.BytesScanned += read;
+                    int available = overlap + read;
+
+                    if (!MatchFileCapabilityChunk(
+                        buffer.AsSpan(0, available),
+                        charBuffer,
+                        analysis,
+                        fullWeight,
+                        isPdf,
+                        matchedCapabilities,
+                        ref pdfActiveMatched))
+                    {
+                        return;
+                    }
+
+                    overlap = Math.Min(CapabilityOverlapBytes, available);
+                    Buffer.BlockCopy(buffer, available - overlap, buffer, 0, overlap);
+                }
             }
 
-            if (analysis.CapabilityScannedBytes < stream.Length)
+            if (analysis.CapabilityScannedBytes < streamLength)
             {
                 if (analysis.CapabilityScannedBytes >= MaxCapabilityBytesPerFile)
                 {
@@ -839,7 +960,114 @@ public sealed class FileInspector
         {
             timer.Stop();
             budget.Elapsed += timer.Elapsed;
+            ArrayPool<char>.Shared.Return(charBuffer);
+            if (rentedBuffer is not null) ArrayPool<byte>.Shared.Return(rentedBuffer);
         }
+    }
+
+    private static bool MatchFileCapabilityChunk(
+        ReadOnlySpan<byte> chunk,
+        char[] charBuffer,
+        FileAnalysis analysis,
+        bool fullWeight,
+        bool isPdf,
+        HashSet<string> matchedCapabilities,
+        ref bool pdfActiveMatched)
+    {
+        if (chunk.IsEmpty || (matchedCapabilities.Count == CapabilityPatterns.Length && (!isPdf || pdfActiveMatched)))
+        {
+            return true;
+        }
+        if (chunk.IndexOfAnyExcept((byte)0) < 0) return true;
+
+        int asciiLength = Encoding.Latin1.GetChars(chunk, charBuffer);
+        ReadOnlySpan<char> ascii = charBuffer.AsSpan(0, asciiLength);
+
+        if (!MatchCapabilitiesOnSpan(ascii, isLatin1: true, analysis, fullWeight, matchedCapabilities))
+        {
+            return false;
+        }
+
+        if (isPdf && !pdfActiveMatched && ascii.ContainsAny(PdfActiveAnchors))
+        {
+            try
+            {
+                if (PdfActivePattern.IsMatch(ascii))
+                {
+                    pdfActiveMatched = true;
+                    AddIndicator(analysis, new("watch", "pdf-active-action", "PDFにJavaScriptまたは自動起動アクションの兆候があります", "The PDF contains an indicator of JavaScript or an automatic launch action", 28));
+                }
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                LimitInspection(analysis, InspectionLimit.Content, new("watch", "regex-time-limit", "PDF能力語の照合が時間上限に達しました", "PDF capability matching reached its time limit", 8));
+                return false;
+            }
+        }
+
+        if (matchedCapabilities.Count == CapabilityPatterns.Length || chunk.IndexOf((byte)0) < 0)
+        {
+            return true;
+        }
+
+        int evenUnicodeBytes = chunk.Length & ~1;
+        if (evenUnicodeBytes >= 2)
+        {
+            int evenLength = Encoding.Unicode.GetChars(chunk[..evenUnicodeBytes], charBuffer);
+            if (!MatchCapabilitiesOnSpan(charBuffer.AsSpan(0, evenLength), isLatin1: false, analysis, fullWeight, matchedCapabilities))
+            {
+                return false;
+            }
+        }
+
+        if (matchedCapabilities.Count == CapabilityPatterns.Length) return true;
+
+        int oddUnicodeBytes = (chunk.Length - 1) & ~1;
+        if (oddUnicodeBytes >= 2)
+        {
+            int oddLength = Encoding.Unicode.GetChars(chunk.Slice(1, oddUnicodeBytes), charBuffer);
+            if (!MatchCapabilitiesOnSpan(charBuffer.AsSpan(0, oddLength), isLatin1: false, analysis, fullWeight, matchedCapabilities))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool MatchCapabilitiesOnSpan(
+        ReadOnlySpan<char> span,
+        bool isLatin1,
+        FileAnalysis analysis,
+        bool fullWeight,
+        HashSet<string> matchedCapabilities)
+    {
+        bool hasExoticCaseFold = !isLatin1 && span.ContainsAny(ExoticCaseFoldChars);
+        if (!hasExoticCaseFold && !ContainsAnyCapabilityAnchor(span)) return true;
+
+        foreach (CapabilityRule capability in CapabilityPatterns)
+        {
+            if (matchedCapabilities.Contains(capability.Code)) continue;
+            if (!hasExoticCaseFold && !span.ContainsAny(capability.Anchors)) continue;
+
+            bool matched;
+            try
+            {
+                matched = capability.Pattern.IsMatch(span);
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                LimitInspection(analysis, InspectionLimit.Content, new("watch", "regex-time-limit", "能力語の照合が時間上限に達しました", "Capability matching reached its time limit", 8));
+                return false;
+            }
+            if (!matched) continue;
+
+            matchedCapabilities.Add(capability.Code);
+            int score = fullWeight ? capability.Score : Math.Max(4, capability.Score / 2);
+            AddIndicator(analysis, new(score >= 30 ? "danger" : "watch", capability.Code, capability.Ja, capability.En, score));
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -1013,7 +1241,7 @@ public sealed class FileInspector
         }
 
         long originalPosition = stream.Position;
-        var context = new OleInspectionContext(analysis, archiveContentBudget, fileBudget, _matchOleCapability, cancellationToken);
+        var context = new OleInspectionContext(analysis, archiveContentBudget, fileBudget, _customOleCapabilityMatcher, cancellationToken);
         try
         {
             stream.Position = 0;
@@ -1204,11 +1432,12 @@ public sealed class FileInspector
         ArgumentOutOfRangeException.ThrowIfNegative(byteLimit);
         long scanned = 0;
         bool reachedEof = false;
+        byte[]? rentedBuffer = byteLimit > 0 ? ArrayPool<byte>.Shared.Rent(ArchiveContentChunkBytes + ArchiveContentOverlapBytes) : null;
         try
         {
             checkTime();
             long declaredLength = source.Length;
-            byte[] buffer = byteLimit > 0 ? new byte[ArchiveContentChunkBytes + ArchiveContentOverlapBytes] : [];
+            byte[] buffer = rentedBuffer ?? [];
             int overlap = 0;
             while (scanned < byteLimit)
             {
@@ -1253,6 +1482,10 @@ public sealed class FileInspector
                 "OLEストリーム本文の一部を安全に読み取れませんでした",
                 "One or more OLE streams could not be read safely", 12));
         }
+        finally
+        {
+            if (rentedBuffer is not null) ArrayPool<byte>.Shared.Return(rentedBuffer);
+        }
     }
 
     private static void MatchOleStreamCapabilityChunk(
@@ -1263,36 +1496,111 @@ public sealed class FileInspector
         FileAnalysis analysis,
         bool fullWeight)
     {
-        string ascii = Encoding.Latin1.GetString(buffer, 0, available);
-        int evenUnicodeBytes = available & ~1;
-        string unicodeEven = evenUnicodeBytes >= 2 ? Encoding.Unicode.GetString(buffer, 0, evenUnicodeBytes) : String.Empty;
-        int oddUnicodeBytes = (available - 1) & ~1;
-        string unicodeOdd = oddUnicodeBytes >= 2 ? Encoding.Unicode.GetString(buffer, 1, oddUnicodeBytes) : String.Empty;
-        string searchable = ascii + "\n" + unicodeEven + "\n" + unicodeOdd;
-        string safeName = SecurityPolicy.SanitizeText(logicalPath, 512);
+        if (available <= 0) return;
 
-        foreach (var capability in CapabilityPatterns)
+        if (context.MatchCapability is not null)
+        {
+            string ascii = Encoding.Latin1.GetString(buffer, 0, available);
+            int evenUnicodeBytes = available & ~1;
+            string unicodeEven = evenUnicodeBytes >= 2 ? Encoding.Unicode.GetString(buffer, 0, evenUnicodeBytes) : String.Empty;
+            int oddUnicodeBytes = (available - 1) & ~1;
+            string unicodeOdd = oddUnicodeBytes >= 2 ? Encoding.Unicode.GetString(buffer, 1, oddUnicodeBytes) : String.Empty;
+            string searchable = ascii + "\n" + unicodeEven + "\n" + unicodeOdd;
+            string? safeName = null;
+
+            foreach (CapabilityRule capability in CapabilityPatterns)
+            {
+                context.ThrowIfTimeExpired();
+                if (context.MatchedCapabilityScores.TryGetValue(capability.Code, out int previousScore) && previousScore >= capability.Score) continue;
+                if (!context.MatchCapability(capability.Pattern, searchable)) continue;
+                int score = fullWeight ? capability.Score : Math.Max(4, capability.Score / 2);
+                if (previousScore >= score) continue;
+
+                safeName ??= SecurityPolicy.SanitizeText(logicalPath, 512);
+                RecordOleCapabilityFinding(context, analysis, capability, score, fullWeight, safeName);
+            }
+            return;
+        }
+
+        ReadOnlySpan<byte> chunk = buffer.AsSpan(0, available);
+        if (chunk.IndexOfAnyExcept((byte)0) < 0) return;
+
+        char[] charBuffer = ArrayPool<char>.Shared.Rent(available);
+        string? sanitizedPath = null;
+        try
+        {
+            int asciiLength = Encoding.Latin1.GetChars(chunk, charBuffer);
+            MatchOleCapabilitiesOnSpan(charBuffer.AsSpan(0, asciiLength), isLatin1: true, logicalPath, context, analysis, fullWeight, ref sanitizedPath);
+
+            if (chunk.IndexOf((byte)0) >= 0)
+            {
+                int evenUnicodeBytes = available & ~1;
+                if (evenUnicodeBytes >= 2)
+                {
+                    int evenLength = Encoding.Unicode.GetChars(chunk[..evenUnicodeBytes], charBuffer);
+                    MatchOleCapabilitiesOnSpan(charBuffer.AsSpan(0, evenLength), isLatin1: false, logicalPath, context, analysis, fullWeight, ref sanitizedPath);
+                }
+
+                int oddUnicodeBytes = (available - 1) & ~1;
+                if (oddUnicodeBytes >= 2)
+                {
+                    int oddLength = Encoding.Unicode.GetChars(chunk.Slice(1, oddUnicodeBytes), charBuffer);
+                    MatchOleCapabilitiesOnSpan(charBuffer.AsSpan(0, oddLength), isLatin1: false, logicalPath, context, analysis, fullWeight, ref sanitizedPath);
+                }
+            }
+        }
+        finally
+        {
+            ArrayPool<char>.Shared.Return(charBuffer);
+        }
+    }
+
+    private static void MatchOleCapabilitiesOnSpan(
+        ReadOnlySpan<char> span,
+        bool isLatin1,
+        string logicalPath,
+        OleInspectionContext context,
+        FileAnalysis analysis,
+        bool fullWeight,
+        ref string? safeName)
+    {
+        bool hasExoticCaseFold = !isLatin1 && span.ContainsAny(ExoticCaseFoldChars);
+        if (!hasExoticCaseFold && !ContainsAnyCapabilityAnchor(span)) return;
+
+        foreach (CapabilityRule capability in CapabilityPatterns)
         {
             context.ThrowIfTimeExpired();
-            if (context.MatchedCapabilityScores.TryGetValue(capability.Code, out int previousScore) && previousScore >= capability.Score) continue;
-            if (!context.MatchCapability(capability.Pattern, searchable)) continue;
             int score = fullWeight ? capability.Score : Math.Max(4, capability.Score / 2);
-            if (previousScore >= score) continue;
+            if (context.MatchedCapabilityScores.TryGetValue(capability.Code, out int previousScore) && previousScore >= score) continue;
+            if (!hasExoticCaseFold && !span.ContainsAny(capability.Anchors)) continue;
+            if (!capability.Pattern.IsMatch(span)) continue;
 
-            context.MatchedCapabilityScores[capability.Code] = score;
-            string indicatorCode = "ole-stream-" + capability.Code;
-            analysis.Indicators.RemoveAll(indicator => indicator.Code.Equals(indicatorCode, StringComparison.OrdinalIgnoreCase));
-            AddIndicator(analysis, new(
-                score >= 30 ? "danger" : "watch",
-                indicatorCode,
-                fullWeight
-                    ? $"OLE内の「{safeName}」: {capability.Ja}"
-                    : $"OLE内のストリーム「{safeName}」に「{capability.Ja}」と関連する文字列があります",
-                fullWeight
-                    ? $"OLE stream '{safeName}': {capability.En}"
-                    : $"OLE stream '{safeName}' contains text associated with: {capability.En}",
-                score));
+            safeName ??= SecurityPolicy.SanitizeText(logicalPath, 512);
+            RecordOleCapabilityFinding(context, analysis, capability, score, fullWeight, safeName);
         }
+    }
+
+    private static void RecordOleCapabilityFinding(
+        OleInspectionContext context,
+        FileAnalysis analysis,
+        CapabilityRule capability,
+        int score,
+        bool fullWeight,
+        string safeName)
+    {
+        context.MatchedCapabilityScores[capability.Code] = score;
+        string indicatorCode = "ole-stream-" + capability.Code;
+        analysis.Indicators.RemoveAll(indicator => indicator.Code.Equals(indicatorCode, StringComparison.OrdinalIgnoreCase));
+        AddIndicator(analysis, new(
+            score >= 30 ? "danger" : "watch",
+            indicatorCode,
+            fullWeight
+                ? $"OLE内の「{safeName}」: {capability.Ja}"
+                : $"OLE内のストリーム「{safeName}」に「{capability.Ja}」と関連する文字列があります",
+            fullWeight
+                ? $"OLE stream '{safeName}': {capability.En}"
+                : $"OLE stream '{safeName}' contains text associated with: {capability.En}",
+            score));
     }
 
     private static bool IsOleVbaName(string name)
@@ -1493,41 +1801,48 @@ public sealed class FileInspector
             }
 
             int tailLength = checked((int)Math.Min(length, EndOfCentralDirectoryLength + UInt16.MaxValue));
-            byte[] tail = new byte[tailLength];
-            stream.Position = length - tailLength;
-            stream.ReadExactly(tail);
-            int endIndex = FindUnambiguousEndOfCentralDirectory(tail);
-            if (endIndex < 0)
+            byte[] tail = ArrayPool<byte>.Shared.Rent(tailLength);
+            try
             {
-                throw new InvalidDataException("The ZIP end record is invalid.");
+                Span<byte> tailSpan = tail.AsSpan(0, tailLength);
+                stream.Position = length - tailLength;
+                stream.ReadExactly(tailSpan);
+                int endIndex = FindUnambiguousEndOfCentralDirectory(tailSpan);
+                if (endIndex < 0)
+                {
+                    throw new InvalidDataException("The ZIP end record is invalid.");
+                }
+
+                ReadOnlySpan<byte> endRecord = tailSpan.Slice(endIndex, EndOfCentralDirectoryLength);
+                long endOffset = checked(length - tailLength + endIndex);
+                ushort diskNumber = BinaryPrimitives.ReadUInt16LittleEndian(endRecord[4..]);
+                ushort centralDirectoryDisk = BinaryPrimitives.ReadUInt16LittleEndian(endRecord[6..]);
+                ushort entriesOnDisk = BinaryPrimitives.ReadUInt16LittleEndian(endRecord[8..]);
+                ushort totalEntries = BinaryPrimitives.ReadUInt16LittleEndian(endRecord[10..]);
+                uint centralDirectorySize = BinaryPrimitives.ReadUInt32LittleEndian(endRecord[12..]);
+                uint centralDirectoryOffset = BinaryPrimitives.ReadUInt32LittleEndian(endRecord[16..]);
+
+                bool zip64 = RequiresZip64ConsistentWithRuntime(
+                    diskNumber,
+                    centralDirectoryDisk,
+                    entriesOnDisk,
+                    totalEntries,
+                    centralDirectorySize,
+                    centralDirectoryOffset);
+                if (zip64) return InferZip64PayloadOffset(stream, endOffset, cancellationToken);
+
+                long physicalCentralStart = checked(endOffset - centralDirectorySize);
+                long payloadOffset = checked(physicalCentralStart - centralDirectoryOffset);
+                if (physicalCentralStart < 0 || payloadOffset < 0 || payloadOffset > endOffset)
+                {
+                    throw new InvalidDataException("The ZIP payload offset is inconsistent.");
+                }
+                return payloadOffset;
             }
-
-            ReadOnlySpan<byte> endRecord = tail.AsSpan(endIndex, EndOfCentralDirectoryLength);
-            long endOffset = checked(length - tailLength + endIndex);
-            ushort diskNumber = BinaryPrimitives.ReadUInt16LittleEndian(endRecord[4..]);
-            ushort centralDirectoryDisk = BinaryPrimitives.ReadUInt16LittleEndian(endRecord[6..]);
-            ushort entriesOnDisk = BinaryPrimitives.ReadUInt16LittleEndian(endRecord[8..]);
-            ushort totalEntries = BinaryPrimitives.ReadUInt16LittleEndian(endRecord[10..]);
-            uint centralDirectorySize = BinaryPrimitives.ReadUInt32LittleEndian(endRecord[12..]);
-            uint centralDirectoryOffset = BinaryPrimitives.ReadUInt32LittleEndian(endRecord[16..]);
-
-            bool zip64 =
-                diskNumber == UInt16.MaxValue || centralDirectoryDisk == UInt16.MaxValue ||
-                entriesOnDisk == UInt16.MaxValue || totalEntries == UInt16.MaxValue ||
-                centralDirectorySize == UInt32.MaxValue || centralDirectoryOffset == UInt32.MaxValue;
-            if (zip64) return InferZip64PayloadOffset(stream, endOffset, cancellationToken);
-            if (diskNumber != 0 || centralDirectoryDisk != 0 || entriesOnDisk != totalEntries)
+            finally
             {
-                throw new InvalidDataException("Split ZIP archives are not accepted.");
+                ArrayPool<byte>.Shared.Return(tail);
             }
-
-            long physicalCentralStart = checked(endOffset - centralDirectorySize);
-            long payloadOffset = checked(physicalCentralStart - centralDirectoryOffset);
-            if (physicalCentralStart < 0 || payloadOffset < 0 || payloadOffset > endOffset)
-            {
-                throw new InvalidDataException("The ZIP payload offset is inconsistent.");
-            }
-            return payloadOffset;
         }
         finally
         {
@@ -1565,42 +1880,49 @@ public sealed class FileInspector
         }
 
         long searchStart = Math.Max(0, checked(locatorOffset - (MaxArchiveCentralDirectoryBytes + zip64HeaderLength)));
-        byte[] buffer = new byte[ArchiveContentChunkBytes + zip64HeaderLength - 1];
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(ArchiveContentChunkBytes + zip64HeaderLength - 1);
         long position = searchStart;
         int overlap = 0;
         long physicalOffset = -1;
-        while (position < locatorOffset)
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            int requested = checked((int)Math.Min(ArchiveContentChunkBytes, locatorOffset - position));
-            stream.Position = position;
-            int read = stream.Read(buffer, overlap, requested);
-            if (read == 0)
+            while (position < locatorOffset)
             {
-                throw new InvalidDataException("The ZIP64 end record could not be read.");
-            }
-
-            int available = overlap + read;
-            long bufferOffset = position - overlap;
-            for (int index = 0; index <= available - zip64HeaderLength; index++)
-            {
-                ReadOnlySpan<byte> candidate = buffer.AsSpan(index);
-                if (BinaryPrimitives.ReadUInt32LittleEndian(candidate) != Zip64EndOfCentralDirectorySignature) continue;
-                ulong recordSize = BinaryPrimitives.ReadUInt64LittleEndian(candidate[4..]);
-                if (recordSize < 44 || recordSize > MaxArchiveCentralDirectoryBytes) continue;
-
-                long candidateOffset = checked(bufferOffset + index);
-                if (checked(candidateOffset + zip64HeaderLength + (long)recordSize) != locatorOffset) continue;
-                if (physicalOffset >= 0)
+                cancellationToken.ThrowIfCancellationRequested();
+                int requested = checked((int)Math.Min(ArchiveContentChunkBytes, locatorOffset - position));
+                stream.Position = position;
+                int read = stream.Read(buffer, overlap, requested);
+                if (read == 0)
                 {
-                    throw new InvalidDataException("The ZIP64 end-record boundary is ambiguous.");
+                    throw new InvalidDataException("The ZIP64 end record could not be read.");
                 }
-                physicalOffset = candidateOffset;
-            }
 
-            overlap = Math.Min(zip64HeaderLength - 1, available);
-            Buffer.BlockCopy(buffer, available - overlap, buffer, 0, overlap);
-            position += read;
+                int available = overlap + read;
+                long bufferOffset = position - overlap;
+                for (int index = 0; index <= available - zip64HeaderLength; index++)
+                {
+                    ReadOnlySpan<byte> candidate = buffer.AsSpan(index);
+                    if (BinaryPrimitives.ReadUInt32LittleEndian(candidate) != Zip64EndOfCentralDirectorySignature) continue;
+                    ulong recordSize = BinaryPrimitives.ReadUInt64LittleEndian(candidate[4..]);
+                    if (recordSize < 44 || recordSize > MaxArchiveCentralDirectoryBytes) continue;
+
+                    long candidateOffset = checked(bufferOffset + index);
+                    if (checked(candidateOffset + zip64HeaderLength + (long)recordSize) != locatorOffset) continue;
+                    if (physicalOffset >= 0)
+                    {
+                        throw new InvalidDataException("The ZIP64 end-record boundary is ambiguous.");
+                    }
+                    physicalOffset = candidateOffset;
+                }
+
+                overlap = Math.Min(zip64HeaderLength - 1, available);
+                Buffer.BlockCopy(buffer, available - overlap, buffer, 0, overlap);
+                position += read;
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
         }
 
         if (physicalOffset < 0)
@@ -1632,7 +1954,8 @@ public sealed class FileInspector
             .ThenBy(entry => entry.Length)
             .ThenBy(entry => entry.FullName, StringComparer.OrdinalIgnoreCase)
             .ToList();
-        byte[] buffer = new byte[ArchiveContentChunkBytes + ArchiveContentOverlapBytes];
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(ArchiveContentChunkBytes + ArchiveContentOverlapBytes);
+        char[] charBuffer = ArrayPool<char>.Shared.Rent(ArchiveContentChunkBytes + ArchiveContentOverlapBytes);
         bool readFailed = false;
         bool contentLimited = false;
         archiveStream.SetReadGuard(context.ThrowIfTimeExpired, ArchiveCompressedReadChunkBytes);
@@ -1666,6 +1989,7 @@ public sealed class FileInspector
                 var nestedProbe = new NestedContainerProbe();
                 bool reachedEof = false;
                 bool entryReadFailed = false;
+                string entryExtension = GetArchiveEntryExtension(entry.FullName);
                 string logicalEntryPath = BuildArchiveEntryPath(logicalArchivePath, entry.FullName);
                 using var nestedCapture = new NestedArchiveCapture(MaxNestedArchiveBytes);
                 try
@@ -1692,9 +2016,10 @@ public sealed class FileInspector
                                 buffer[overlap] = (byte)probe;
                                 overlap = ProcessArchiveEntryChunk(
                                     buffer,
+                                    charBuffer,
                                     overlap,
                                     1,
-                                    entry,
+                                    entryExtension,
                                     logicalEntryPath,
                                     analysis,
                                     context,
@@ -1715,9 +2040,10 @@ public sealed class FileInspector
 
                         overlap = ProcessArchiveEntryChunk(
                             buffer,
+                            charBuffer,
                             overlap,
                             read,
-                            entry,
+                            entryExtension,
                             logicalEntryPath,
                             analysis,
                             context,
@@ -1757,7 +2083,7 @@ public sealed class FileInspector
                 {
                     context.MarkUnknown();
                     contentLimited = true;
-                    if (ZipPackageExtensions.Contains(GetArchiveEntryExtension(entry.FullName)) || nestedProbe.PotentialZip)
+                    if (ZipPackageExtensions.Contains(entryExtension) || nestedProbe.PotentialZip)
                     {
                         MarkNestedArchiveLimited(analysis, context, "nested-archive-buffer-limit", logicalEntryPath,
                             "入れ子ZIPを完全に読み取れず、内部解析を開始できませんでした",
@@ -1766,7 +2092,6 @@ public sealed class FileInspector
                     continue;
                 }
 
-                string entryExtension = GetArchiveEntryExtension(entry.FullName);
                 bool zipCandidate = ZipPackageExtensions.Contains(entryExtension) || nestedProbe.ZipDetected;
                 bool unsupportedContent = nestedProbe.OtherHeaderSeen ||
                     (IsUnsupportedNestedContainerExtension(entryExtension) && !zipCandidate);
@@ -1800,6 +2125,8 @@ public sealed class FileInspector
         finally
         {
             archiveStream.ClearReadGuard();
+            ArrayPool<char>.Shared.Return(charBuffer);
+            ArrayPool<byte>.Shared.Return(buffer);
         }
 
         if (readFailed)
@@ -1893,9 +2220,10 @@ public sealed class FileInspector
 
     private static int ProcessArchiveEntryChunk(
         byte[] buffer,
+        char[] charBuffer,
         int overlap,
         int read,
-        ZipArchiveEntry entry,
+        string entryExtension,
         string logicalEntryPath,
         FileAnalysis analysis,
         ArchiveRecursionContext context,
@@ -1910,47 +2238,85 @@ public sealed class FileInspector
         context.Budget.BytesScanned += read;
         int available = overlap + read;
         UpdateNestedContainerProbe(buffer.AsSpan(0, available), chunkStart, ref nestedProbe);
-        if (nestedProbe.ActivePayloadSeen && !IsActiveContentExtension(GetArchiveEntryExtension(entry.FullName)))
+        if (nestedProbe.ActivePayloadSeen && !IsActiveContentExtension(entryExtension))
         {
             LimitInspection(analysis, InspectionLimit.Structure, new("danger", "archive-entry-active-payload", "ZIP項目名に表れない実行形式の本文がありますが、その構造や署名は解析していません", "A ZIP entry body contains an executable format not revealed by its name; its structure and signature were not parsed", 30));
         }
         MatchArchiveCapabilityChunk(
-            buffer,
-            available,
+            buffer.AsSpan(0, available),
+            charBuffer,
             logicalEntryPath,
             context,
             analysis,
-            GetArchiveEntryExtension(entry.FullName));
+            entryExtension);
         int nextOverlap = Math.Min(ArchiveContentOverlapBytes, available);
         Buffer.BlockCopy(buffer, available - nextOverlap, buffer, 0, nextOverlap);
         return nextOverlap;
     }
 
     private static void MatchArchiveCapabilityChunk(
-        byte[] buffer,
-        int available,
+        ReadOnlySpan<byte> chunk,
+        char[] charBuffer,
         string logicalEntryPath,
         ArchiveRecursionContext context,
         FileAnalysis analysis,
         string extension)
     {
-        string ascii = Encoding.Latin1.GetString(buffer, 0, available);
-        int evenUnicodeBytes = available & ~1;
-        string unicodeEven = evenUnicodeBytes >= 2 ? Encoding.Unicode.GetString(buffer, 0, evenUnicodeBytes) : String.Empty;
-        int oddUnicodeBytes = (available - 1) & ~1;
-        string unicodeOdd = oddUnicodeBytes >= 2 ? Encoding.Unicode.GetString(buffer, 1, oddUnicodeBytes) : String.Empty;
-        string searchable = ascii + "\n" + unicodeEven + "\n" + unicodeOdd;
-        string safeEntryName = SecurityPolicy.SanitizeText(logicalEntryPath, 512);
-        bool fullWeight = ScriptExtensions.Contains(extension) || extension.Equals(".lnk", StringComparison.OrdinalIgnoreCase);
+        if (chunk.IsEmpty || chunk.IndexOfAnyExcept((byte)0) < 0) return;
 
-        foreach (var capability in CapabilityPatterns)
+        bool fullWeight = ScriptExtensions.Contains(extension) || extension.Equals(".lnk", StringComparison.OrdinalIgnoreCase);
+        bool checkPdf = !context.PdfActiveMatched && extension.Equals(".pdf", StringComparison.OrdinalIgnoreCase);
+        string? safeEntryName = null;
+
+        int asciiLength = Encoding.Latin1.GetChars(chunk, charBuffer);
+        ReadOnlySpan<char> ascii = charBuffer.AsSpan(0, asciiLength);
+        MatchArchiveCapabilitiesOnSpan(ascii, isLatin1: true, logicalEntryPath, context, analysis, fullWeight, ref safeEntryName);
+
+        if (checkPdf && ascii.ContainsAny(PdfActiveAnchors) && PdfActivePattern.IsMatch(ascii))
         {
-            if (context.MatchedCapabilityScores.TryGetValue(capability.Code, out int previousScore) && previousScore >= capability.Score) continue;
-            if (!capability.Pattern.IsMatch(searchable)) continue;
+            context.PdfActiveMatched = true;
+            safeEntryName ??= SecurityPolicy.SanitizeText(logicalEntryPath, 512);
+            AddIndicator(analysis, new("watch", "archive-entry-pdf-active-action", $"ZIP内のPDF「{safeEntryName}」にJavaScriptまたは自動起動アクションの兆候があります", $"PDF archive entry '{safeEntryName}' contains an indicator of JavaScript or an automatic launch action", 28));
+        }
+
+        if (chunk.IndexOf((byte)0) < 0) return;
+
+        int evenUnicodeBytes = chunk.Length & ~1;
+        if (evenUnicodeBytes >= 2)
+        {
+            int evenLength = Encoding.Unicode.GetChars(chunk[..evenUnicodeBytes], charBuffer);
+            MatchArchiveCapabilitiesOnSpan(charBuffer.AsSpan(0, evenLength), isLatin1: false, logicalEntryPath, context, analysis, fullWeight, ref safeEntryName);
+        }
+
+        int oddUnicodeBytes = (chunk.Length - 1) & ~1;
+        if (oddUnicodeBytes >= 2)
+        {
+            int oddLength = Encoding.Unicode.GetChars(chunk.Slice(1, oddUnicodeBytes), charBuffer);
+            MatchArchiveCapabilitiesOnSpan(charBuffer.AsSpan(0, oddLength), isLatin1: false, logicalEntryPath, context, analysis, fullWeight, ref safeEntryName);
+        }
+    }
+
+    private static void MatchArchiveCapabilitiesOnSpan(
+        ReadOnlySpan<char> span,
+        bool isLatin1,
+        string logicalEntryPath,
+        ArchiveRecursionContext context,
+        FileAnalysis analysis,
+        bool fullWeight,
+        ref string? safeEntryName)
+    {
+        bool hasExoticCaseFold = !isLatin1 && span.ContainsAny(ExoticCaseFoldChars);
+        if (!hasExoticCaseFold && !ContainsAnyCapabilityAnchor(span)) return;
+
+        foreach (CapabilityRule capability in CapabilityPatterns)
+        {
             int score = fullWeight ? capability.Score : Math.Max(4, capability.Score / 2);
-            if (previousScore >= score) continue;
+            if (context.MatchedCapabilityScores.TryGetValue(capability.Code, out int previousScore) && previousScore >= score) continue;
+            if (!hasExoticCaseFold && !span.ContainsAny(capability.Anchors)) continue;
+            if (!capability.Pattern.IsMatch(span)) continue;
 
             context.MatchedCapabilityScores[capability.Code] = score;
+            safeEntryName ??= SecurityPolicy.SanitizeText(logicalEntryPath, 512);
             string indicatorCode = "archive-entry-" + capability.Code;
             analysis.Indicators.RemoveAll(indicator => indicator.Code.Equals(indicatorCode, StringComparison.OrdinalIgnoreCase));
             AddIndicator(analysis, new(
@@ -1963,12 +2329,6 @@ public sealed class FileInspector
                     ? $"Archive entry '{safeEntryName}': {capability.En}"
                     : $"Binary archive entry '{safeEntryName}' contains text associated with: {capability.En}",
                 score));
-        }
-
-        if (!context.PdfActiveMatched && extension.Equals(".pdf", StringComparison.OrdinalIgnoreCase) && PdfActivePattern.IsMatch(ascii))
-        {
-            context.PdfActiveMatched = true;
-            AddIndicator(analysis, new("watch", "archive-entry-pdf-active-action", $"ZIP内のPDF「{safeEntryName}」にJavaScriptまたは自動起動アクションの兆候があります", $"PDF archive entry '{safeEntryName}' contains an indicator of JavaScript or an automatic launch action", 28));
         }
     }
 
@@ -2036,11 +2396,11 @@ public sealed class FileInspector
         string extension = GetArchiveEntryExtension(entry.FullName);
         if (ZipPackageExtensions.Contains(extension)) return 3;
         if (IsActiveContentExtension(extension) || extension.Equals(".pdf", StringComparison.OrdinalIgnoreCase)) return 2;
-        return extension.ToLowerInvariant() is ".txt" or ".xml" or ".json" or ".config" or ".ini" or ".yml" or ".yaml" ? 1 : 0;
+        return TextPriorityExtensions.Contains(extension) ? 1 : 0;
     }
 
     private static bool IsUnsupportedNestedContainerExtension(string extension) =>
-        extension.ToLowerInvariant() is ".rar" or ".7z" or ".gz" or ".iso" or ".img" or ".cab";
+        UnsupportedNestedContainerExtensions.Contains(extension);
 
     private static string GetArchiveEntryExtension(string entryPath) =>
         Path.GetExtension(Path.GetFileName(entryPath.Replace('\\', '/')).TrimEnd(' ', '.'));
@@ -2056,16 +2416,19 @@ public sealed class FileInspector
         long chunkStart,
         ref NestedContainerProbe probe)
     {
-        probe.ZipHeaderSeen |= ContainsSignature(bytes, 0x04034B50);
-        probe.ZipEndSeen |= ContainsSignature(bytes, EndOfCentralDirectorySignature);
-        probe.ActivePayloadSeen |= ContainsSignatureInAbsoluteWindow(bytes, chunkStart, [0x4D, 0x5A], 0, 64);
-        probe.OtherHeaderSeen |=
-            ContainsSignatureInAbsoluteWindow(bytes, chunkStart, [0x52, 0x61, 0x72, 0x21], 0, 64) ||
-            ContainsSignatureInAbsoluteWindow(bytes, chunkStart, [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C], 0, 64) ||
-            ContainsSignatureInAbsoluteWindow(bytes, chunkStart, [0x1F, 0x8B], 0, 64) ||
-            ContainsSignatureInAbsoluteWindow(bytes, chunkStart, [0x4D, 0x53, 0x43, 0x46], 0, 64) ||
-            ContainsSignatureInAbsoluteWindow(bytes, chunkStart, [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1], 0, 64);
-        probe.OtherHeaderSeen |= ContainsSignatureInAbsoluteWindow(bytes, chunkStart, "CD001"u8, 0x8001, 0x8001 + 64);
+        if (!probe.ZipHeaderSeen) probe.ZipHeaderSeen = ContainsSignature(bytes, 0x04034B50);
+        if (!probe.ZipEndSeen) probe.ZipEndSeen = ContainsSignature(bytes, EndOfCentralDirectorySignature);
+        if (!probe.ActivePayloadSeen) probe.ActivePayloadSeen = ContainsSignatureInAbsoluteWindow(bytes, chunkStart, [0x4D, 0x5A], 0, 64);
+        if (!probe.OtherHeaderSeen)
+        {
+            probe.OtherHeaderSeen =
+                ContainsSignatureInAbsoluteWindow(bytes, chunkStart, [0x52, 0x61, 0x72, 0x21], 0, 64) ||
+                ContainsSignatureInAbsoluteWindow(bytes, chunkStart, [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C], 0, 64) ||
+                ContainsSignatureInAbsoluteWindow(bytes, chunkStart, [0x1F, 0x8B], 0, 64) ||
+                ContainsSignatureInAbsoluteWindow(bytes, chunkStart, [0x4D, 0x53, 0x43, 0x46], 0, 64) ||
+                ContainsSignatureInAbsoluteWindow(bytes, chunkStart, [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1], 0, 64) ||
+                ContainsSignatureInAbsoluteWindow(bytes, chunkStart, "CD001"u8, 0x8001, 0x8001 + 64);
+        }
     }
 
     private static bool ContainsSignatureInAbsoluteWindow(
@@ -2110,29 +2473,47 @@ public sealed class FileInspector
             }
 
             int tailLength = checked((int)Math.Min(length, EndOfCentralDirectoryLength + UInt16.MaxValue));
-            byte[] tail = new byte[tailLength];
-            stream.Position = length - tailLength;
-            stream.ReadExactly(tail);
-
-            int endIndex = FindUnambiguousEndOfCentralDirectory(tail);
-            if (endIndex < 0)
+            byte[] tail = ArrayPool<byte>.Shared.Rent(tailLength);
+            long endOffset;
+            ushort diskNumber;
+            ushort centralDirectoryDisk;
+            ushort entriesOnDisk16;
+            ushort totalEntries16;
+            uint centralDirectorySize32;
+            uint centralDirectoryOffset32;
+            try
             {
-                throw new InvalidDataException("The ZIP end record is invalid.");
+                Span<byte> tailSpan = tail.AsSpan(0, tailLength);
+                stream.Position = length - tailLength;
+                stream.ReadExactly(tailSpan);
+
+                int endIndex = FindUnambiguousEndOfCentralDirectory(tailSpan);
+                if (endIndex < 0)
+                {
+                    throw new InvalidDataException("The ZIP end record is invalid.");
+                }
+
+                ReadOnlySpan<byte> endRecord = tailSpan.Slice(endIndex, EndOfCentralDirectoryLength);
+                endOffset = checked(length - tailLength + endIndex);
+                diskNumber = BinaryPrimitives.ReadUInt16LittleEndian(endRecord[4..]);
+                centralDirectoryDisk = BinaryPrimitives.ReadUInt16LittleEndian(endRecord[6..]);
+                entriesOnDisk16 = BinaryPrimitives.ReadUInt16LittleEndian(endRecord[8..]);
+                totalEntries16 = BinaryPrimitives.ReadUInt16LittleEndian(endRecord[10..]);
+                centralDirectorySize32 = BinaryPrimitives.ReadUInt32LittleEndian(endRecord[12..]);
+                centralDirectoryOffset32 = BinaryPrimitives.ReadUInt32LittleEndian(endRecord[16..]);
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(tail);
             }
 
-            ReadOnlySpan<byte> endRecord = tail.AsSpan(endIndex, EndOfCentralDirectoryLength);
-            long endOffset = checked(length - tailLength + endIndex);
-            ushort diskNumber = BinaryPrimitives.ReadUInt16LittleEndian(endRecord[4..]);
-            ushort centralDirectoryDisk = BinaryPrimitives.ReadUInt16LittleEndian(endRecord[6..]);
-            ushort entriesOnDisk16 = BinaryPrimitives.ReadUInt16LittleEndian(endRecord[8..]);
-            ushort totalEntries16 = BinaryPrimitives.ReadUInt16LittleEndian(endRecord[10..]);
-            uint centralDirectorySize32 = BinaryPrimitives.ReadUInt32LittleEndian(endRecord[12..]);
-            uint centralDirectoryOffset32 = BinaryPrimitives.ReadUInt32LittleEndian(endRecord[16..]);
-
-            bool requiresZip64 =
-                diskNumber == UInt16.MaxValue || centralDirectoryDisk == UInt16.MaxValue ||
-                entriesOnDisk16 == UInt16.MaxValue || totalEntries16 == UInt16.MaxValue ||
-                centralDirectorySize32 == UInt32.MaxValue || centralDirectoryOffset32 == UInt32.MaxValue;
+            bool requiresZip64 = RequiresZip64ConsistentWithRuntime(
+                diskNumber,
+                centralDirectoryDisk,
+                entriesOnDisk16,
+                totalEntries16,
+                centralDirectorySize32,
+                centralDirectoryOffset32);
 
             ulong entryCount;
             ulong centralDirectorySize;
@@ -2150,10 +2531,6 @@ public sealed class FileInspector
             }
             else
             {
-                if (diskNumber != 0 || centralDirectoryDisk != 0 || entriesOnDisk16 != totalEntries16)
-                {
-                    throw new InvalidDataException("Split ZIP archives are not accepted.");
-                }
                 entryCount = totalEntries16;
                 centralDirectorySize = centralDirectorySize32;
                 centralDirectoryOffset = centralDirectoryOffset32;
@@ -2183,18 +2560,69 @@ public sealed class FileInspector
         }
     }
 
+    private static bool RequiresZip64ConsistentWithRuntime(
+        ushort diskNumber,
+        ushort centralDirectoryDisk,
+        ushort entriesOnDisk,
+        ushort totalEntries,
+        uint centralDirectorySize,
+        uint centralDirectoryOffset)
+    {
+        if (diskNumber != centralDirectoryDisk || entriesOnDisk != totalEntries)
+        {
+            throw new InvalidDataException("Split ZIP archives are not accepted.");
+        }
+
+        // Match System.IO.Compression.ZipArchive's ZIP64 trigger so preflight and ZipArchive never
+        // diverge on whether to consult the ZIP64 end record.
+        bool runtimeUsesZip64 =
+            diskNumber == UInt16.MaxValue ||
+            entriesOnDisk == UInt16.MaxValue ||
+            centralDirectoryOffset == UInt32.MaxValue;
+
+        bool anyZip64Sentinel =
+            runtimeUsesZip64 ||
+            centralDirectoryDisk == UInt16.MaxValue ||
+            totalEntries == UInt16.MaxValue ||
+            centralDirectorySize == UInt32.MaxValue;
+
+        if (anyZip64Sentinel && !runtimeUsesZip64)
+        {
+            throw new InvalidDataException("Ambiguous ZIP64 sentinel layout is not accepted.");
+        }
+
+        if (diskNumber != 0 && (!runtimeUsesZip64 || diskNumber != UInt16.MaxValue))
+        {
+            throw new InvalidDataException("Split ZIP archives are not accepted.");
+        }
+
+        return runtimeUsesZip64;
+    }
+
     private static int FindUnambiguousEndOfCentralDirectory(ReadOnlySpan<byte> tail)
     {
+        int rightmostSignature = -1;
         int match = -1;
         for (int index = tail.Length - EndOfCentralDirectoryLength; index >= 0; index--)
         {
             ReadOnlySpan<byte> candidate = tail[index..];
             if (BinaryPrimitives.ReadUInt32LittleEndian(candidate) != EndOfCentralDirectorySignature) continue;
+            if (rightmostSignature < 0)
+            {
+                rightmostSignature = index;
+            }
             ushort commentLength = BinaryPrimitives.ReadUInt16LittleEndian(candidate[20..]);
             if (index + EndOfCentralDirectoryLength + commentLength != tail.Length) continue;
             if (match >= 0) return -1;
             match = index;
         }
+
+        if (match < 0 || rightmostSignature != match) return -1;
+        if (ContainsSignature(tail[(match + EndOfCentralDirectoryLength)..], EndOfCentralDirectorySignature))
+        {
+            return -1;
+        }
+
         return match;
     }
 
@@ -2344,7 +2772,7 @@ public sealed class FileInspector
                 using FileStream stream = SecureFileReader.OpenRead(analysis.FullPath);
                 SecureFileSnapshot snapshot = SecureFileReader.GetSnapshot(stream.SafeFileHandle);
                 if (snapshot.Length != analysis.ObservedLength ||
-                    snapshot.LastWriteUtc != analysis.ObservedLastWriteUtc ||
+                    snapshot.LastWriteFileTime != analysis.ObservedLastWriteFileTime ||
                     snapshot.Identity != analysis.ObservedIdentity)
                 {
                     MarkChangedDuringScan(analysis);
@@ -2567,7 +2995,7 @@ public sealed class FileInspector
             FileAnalysis analysis,
             ArchiveContentScanBudget budget,
             ArchiveFileTimeBudget fileBudget,
-            Func<Regex, string, bool> matchCapability,
+            Func<Regex, string, bool>? matchCapability,
             CancellationToken cancellationToken)
         {
             _analysis = analysis;
@@ -2578,7 +3006,7 @@ public sealed class FileInspector
         }
 
         public ArchiveContentScanBudget Budget { get; }
-        public Func<Regex, string, bool> MatchCapability { get; }
+        public Func<Regex, string, bool>? MatchCapability { get; }
         public CancellationToken CancellationToken { get; }
         public Dictionary<string, int> MatchedCapabilityScores { get; } = new(StringComparer.Ordinal);
         public bool SawVba { get; set; }

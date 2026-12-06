@@ -257,12 +257,25 @@ public partial class App : Application
                 return 1;
             }
 
+            // Console.In may wrap a synchronous reader, so its ReadLineAsync can block before
+            // returning a task. Start the reader thread first and wait until it locks its thread
+            // DACL before signaling readiness to the external probe.
+            using var workerReady = new ManualResetEventSlim(false);
+            Task<string?> request = Task.Run(() =>
+            {
+                ProcessObjectLockdown.LockProcessThreads();
+                workerReady.Set();
+                return Console.In.ReadLine();
+            });
+            if (!workerReady.Wait(TimeSpan.FromSeconds(5)))
+            {
+                Console.Error.WriteLine("PC_BLACK_BOX_RUNTIME_BOUNDARY_HOST worker-startup-timeout");
+                return 1;
+            }
+            ProcessObjectLockdown.LockProcessThreads();
             Console.Out.WriteLine(RuntimeExecutionInfo.SafeStatusLine);
             Console.Out.WriteLine("PC_BLACK_BOX_RUNTIME_BOUNDARY_HOST ready=true");
             Console.Out.Flush();
-            // Console.In may wrap a synchronous reader, so its ReadLineAsync can block before
-            // returning a task. Keep the bounded wait separate from that read.
-            Task<string?> request = Task.Run(() => Console.In.ReadLine());
             if (request.Wait(TimeSpan.FromSeconds(30)) && request.Result == "release")
             {
                 return 0;

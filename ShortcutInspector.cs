@@ -89,7 +89,7 @@ internal static class ShortcutInspector
         string workingDirectory = ReadStringData(buffer, filled, ref offset, unicode, (flags & HasWorkingDirectory) != 0, ref complete);
         string arguments = ReadStringData(buffer, filled, ref offset, unicode, (flags & HasArguments) != 0, ref complete);
         string iconLocation = ReadStringData(buffer, filled, ref offset, unicode, (flags & HasIconLocation) != 0, ref complete);
-        string environmentTarget = ReadEnvironmentTarget(buffer, filled, offset);
+        string environmentTarget = complete ? ReadEnvironmentTarget(buffer, filled, offset) : String.Empty;
 
         // An EnvironmentVariableDataBlock replaces the recorded path when the shell resolves the link, so it is
         // the honest answer to "what does this run"; the LinkInfo path is the fallback, the relative path last.
@@ -128,13 +128,13 @@ internal static class ShortcutInspector
     }
 
     /// <summary>
-    /// Walks LinkInfo only far enough to recover the local base path, then jumps the declared size.
-    /// Every offset inside the structure is validated against the structure's own extent, so a hostile
-    /// offset can fail the read but can never reach outside the block.
+    /// Walks LinkInfo far enough to recover local or network target paths (including CommonPathSuffix),
+    /// then jumps the declared size. Every offset inside the structure is validated against the structure's
+    /// own extent, so a hostile offset can fail the read but can never reach outside the block.
     /// </summary>
-    private static bool TryReadLinkInfo(byte[] buffer, int filled, ref int offset, out string localBasePath)
+    private static bool TryReadLinkInfo(byte[] buffer, int filled, ref int offset, out string resolvedLinkPath)
     {
-        localBasePath = String.Empty;
+        resolvedLinkPath = String.Empty;
         int start = offset;
         if (start < 0 || start > filled - 0x1C) return false;
 
@@ -148,31 +148,110 @@ internal static class ShortcutInspector
         // A LinkInfo past the extraction cap is legal — padding NetName or DeviceName is enough to build one —
         // so step over it and keep reading the command line that follows. Abandoning the walk here would make
         // breaking this parser cheaper for an attacker than passing it.
-        if (declaredSize <= MaxLinkInfoBytes && (infoFlags & 0x1) != 0)
+        if (declaredSize <= MaxLinkInfoBytes)
         {
-            if (headerSize >= 0x24 && declaredSize >= 0x24)
+            string commonPathSuffix = ReadLinkInfoCommonPathSuffix(buffer, start, size, headerSize);
+
+            string localBasePath = String.Empty;
+            if ((infoFlags & 0x1) != 0)
             {
-                uint unicodeOffset = BitConverter.ToUInt32(buffer, start + 0x1C);
-                if (unicodeOffset >= 0x24 && unicodeOffset < declaredSize)
+                if (headerSize >= 0x24 && declaredSize >= 0x24)
                 {
-                    localBasePath = ReadTerminatedString(buffer, start + (int)unicodeOffset, start + size, unicode: true);
+                    uint unicodeOffset = BitConverter.ToUInt32(buffer, start + 0x1C);
+                    if (unicodeOffset >= 0x24 && unicodeOffset < declaredSize)
+                    {
+                        localBasePath = ReadTerminatedString(buffer, start + (int)unicodeOffset, start + size, unicode: true);
+                    }
+                }
+
+                uint pathOffset = BitConverter.ToUInt32(buffer, start + 0x10);
+                if (localBasePath.Length == 0 && pathOffset >= 0x1C && pathOffset < declaredSize)
+                {
+                    localBasePath = ReadTerminatedString(buffer, start + (int)pathOffset, start + size, unicode: false);
                 }
             }
 
-            uint pathOffset = BitConverter.ToUInt32(buffer, start + 0x10);
-            if (localBasePath.Length == 0 && pathOffset >= 0x1C && pathOffset < declaredSize)
+            string networkBasePath = String.Empty;
+            if ((infoFlags & 0x2) != 0)
             {
-                localBasePath = ReadTerminatedString(buffer, start + (int)pathOffset, start + size, unicode: false);
+                uint networkOffset = BitConverter.ToUInt32(buffer, start + 0x14);
+                if (networkOffset >= 0x1C && networkOffset <= declaredSize - 0x14)
+                {
+                    networkBasePath = ReadCommonNetworkRelativeLink(buffer, start + (int)networkOffset, start + size);
+                }
             }
+
+            string basePath = !String.IsNullOrWhiteSpace(localBasePath) ? localBasePath : networkBasePath;
+            resolvedLinkPath = CombineLinkInfoPath(basePath, commonPathSuffix);
         }
 
         offset = start + size;
         return true;
     }
 
+    private static string ReadLinkInfoCommonPathSuffix(byte[] buffer, int start, int size, uint headerSize)
+    {
+        if (headerSize >= 0x24 && size >= 0x24)
+        {
+            uint unicodeSuffixOffset = BitConverter.ToUInt32(buffer, start + 0x20);
+            if (unicodeSuffixOffset >= 0x24 && unicodeSuffixOffset < (uint)size)
+            {
+                string unicodeSuffix = ReadTerminatedString(buffer, start + (int)unicodeSuffixOffset, start + size, unicode: true);
+                if (unicodeSuffix.Length > 0) return unicodeSuffix;
+            }
+        }
+
+        uint ansiSuffixOffset = BitConverter.ToUInt32(buffer, start + 0x18);
+        if (ansiSuffixOffset >= 0x1C && ansiSuffixOffset < (uint)size)
+        {
+            return ReadTerminatedString(buffer, start + (int)ansiSuffixOffset, start + size, unicode: false);
+        }
+
+        return String.Empty;
+    }
+
+    private static string ReadCommonNetworkRelativeLink(byte[] buffer, int netStart, int linkInfoEnd)
+    {
+        int remaining = linkInfoEnd - netStart;
+        if (remaining < 0x14) return String.Empty;
+
+        uint netSize = BitConverter.ToUInt32(buffer, netStart);
+        if (netSize < 0x14 || netSize > (uint)remaining) return String.Empty;
+
+        int netEnd = netStart + (int)netSize;
+        uint netNameOffset = BitConverter.ToUInt32(buffer, netStart + 0x08);
+        if (netNameOffset > 0x14 && netSize >= 0x18)
+        {
+            uint unicodeNetNameOffset = BitConverter.ToUInt32(buffer, netStart + 0x14);
+            if (unicodeNetNameOffset >= 0x18 && unicodeNetNameOffset < netSize)
+            {
+                string unicodeName = ReadTerminatedString(buffer, netStart + (int)unicodeNetNameOffset, netEnd, unicode: true);
+                if (unicodeName.Length > 0) return unicodeName;
+            }
+        }
+
+        if (netNameOffset >= 0x14 && netNameOffset < netSize)
+        {
+            return ReadTerminatedString(buffer, netStart + (int)netNameOffset, netEnd, unicode: false);
+        }
+
+        return String.Empty;
+    }
+
+    private static string CombineLinkInfoPath(string basePath, string suffix)
+    {
+        if (String.IsNullOrEmpty(basePath)) return suffix;
+        if (String.IsNullOrEmpty(suffix)) return basePath;
+        bool baseEndsWithSeparator = basePath[^1] is '\\' or '/';
+        bool suffixStartsWithSeparator = suffix[0] is '\\' or '/';
+        if (baseEndsWithSeparator && suffixStartsWithSeparator) return basePath + suffix[1..];
+        if (!baseEndsWithSeparator && !suffixStartsWithSeparator) return basePath + "\\" + suffix;
+        return basePath + suffix;
+    }
+
     private static string ReadStringData(byte[] buffer, int filled, ref int offset, bool unicode, bool present, ref bool complete)
     {
-        if (!present) return String.Empty;
+        if (!present || !complete) return String.Empty;
         if (!TryReadUInt16(buffer, filled, ref offset, out ushort characters))
         {
             complete = false;
