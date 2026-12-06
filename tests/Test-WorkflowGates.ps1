@@ -82,7 +82,9 @@ function Get-GateScript {
     param([Parameter(Mandatory)][AllowEmptyString()][string] $WorkflowText, [switch] $UnconditionalOnly)
 
     $names = [Collections.Generic.List[string]]::new()
-    foreach ($step in Get-GateStep $WorkflowText)
+    # Assign first: a foreach over the call itself would take the returned array as a single item.
+    $steps = Get-GateStep $WorkflowText
+    foreach ($step in $steps)
     {
         if ($UnconditionalOnly -and $step.Skippable) { continue }
         foreach ($name in $step.Names) { if (-not $names.Contains($name)) { $names.Add($name) } }
