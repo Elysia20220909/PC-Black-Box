@@ -1670,7 +1670,13 @@ public sealed class FileInspector
                 using var nestedCapture = new NestedArchiveCapture(MaxNestedArchiveBytes);
                 try
                 {
-                    using Stream entryStream = entry.Open();
+                    using Stream declaredBody = entry.Open();
+                    using Stream entryStream = OpenPastDeclaredSize(entry, declaredBody, archiveStream, out bool endIsProven);
+                    if (!endIsProven)
+                    {
+                        context.MarkUnknown();
+                        readFailed = true;
+                    }
                     while (true)
                     {
                         context.ThrowIfTimeExpired();
@@ -1825,6 +1831,41 @@ public sealed class FileInspector
                     $"ZIP entry-content scanning is limited to {FileAnalysis.FormatSize(MaxArchiveContentBytesPerEntry)} per entry and {FileAnalysis.FormatSize(MaxArchiveContentBytesPerFile)} per file");
             }
         }
+    }
+
+    /// <summary>
+    /// Opens a body up to its real end. The runtime stops at the declared size without an error, for deflated
+    /// bodies always and for stored ones since 10.0.16, so a declaration that is too small would hide the rest.
+    /// Only the runtime can decode Deflate64: its output is still inspected, but the real end stays unproven.
+    /// </summary>
+    private static Stream OpenPastDeclaredSize(
+        ZipArchiveEntry entry,
+        Stream declaredBody,
+        OffsetReadStream archiveStream,
+        out bool endIsProven)
+    {
+        // Opening an entry leaves the archive at the first byte behind its local header.
+        long bodyOffset = archiveStream.Position;
+        endIsProven = true;
+        if (declaredBody is DeflateStream deflated)
+        {
+            return new DeflateStream(deflated.BaseStream, CompressionMode.Decompress);
+        }
+
+        try
+        {
+            // A stored body knows its length. A decoder does not.
+            _ = declaredBody.Length;
+        }
+        catch (NotSupportedException)
+        {
+            endIsProven = false;
+            return declaredBody;
+        }
+
+        return entry.CompressedLength == entry.Length
+            ? declaredBody
+            : new OffsetReadStream(archiveStream, bodyOffset, entry.CompressedLength) { Position = 0 };
     }
 
     /// <summary>
@@ -2808,19 +2849,20 @@ public sealed class FileInspector
         public readonly bool PotentialZip => ZipHeaderSeen || ZipEndSeen;
     }
 
-    private sealed class OffsetReadStream(Stream source, long offset) : Stream
+    private sealed class OffsetReadStream(Stream source, long offset, long? length = null) : Stream
     {
         private readonly Stream _source = source ?? throw new ArgumentNullException(nameof(source));
         private readonly long _offset = offset >= 0 && offset <= source.Length
             ? offset
             : throw new ArgumentOutOfRangeException(nameof(offset));
+        private readonly long? _length = length;
         private Action? _readGuard;
         private int _maximumReadBytes = Int32.MaxValue;
 
         public override bool CanRead => _source.CanRead;
         public override bool CanSeek => _source.CanSeek;
         public override bool CanWrite => false;
-        public override long Length => _source.Length - _offset;
+        public override long Length => _length ?? _source.Length - _offset;
         public override long Position
         {
             get => _source.Position - _offset;
@@ -2850,7 +2892,7 @@ public sealed class FileInspector
         public override int Read(byte[] buffer, int bufferOffset, int count)
         {
             _readGuard?.Invoke();
-            int read = _source.Read(buffer, bufferOffset, Math.Min(count, _maximumReadBytes));
+            int read = _source.Read(buffer, bufferOffset, LimitRead(count));
             _readGuard?.Invoke();
             return read;
         }
@@ -2858,9 +2900,15 @@ public sealed class FileInspector
         public override int Read(Span<byte> buffer)
         {
             _readGuard?.Invoke();
-            int read = _source.Read(buffer[..Math.Min(buffer.Length, _maximumReadBytes)]);
+            int read = _source.Read(buffer[..LimitRead(buffer.Length)]);
             _readGuard?.Invoke();
             return read;
+        }
+
+        private int LimitRead(int count)
+        {
+            int limited = Math.Min(count, _maximumReadBytes);
+            return _length is null ? limited : (int)Math.Min(limited, Length - Position);
         }
 
         public override long Seek(long seekOffset, SeekOrigin origin)

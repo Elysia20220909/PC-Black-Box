@@ -26,7 +26,7 @@ PC Black Box gives the owner prioritized evidence about an untrusted local downl
 - Directory identity and write time are checked after enumeration and again after file inspection.
 - All loops, input sizes, filesystem entries, directory depth, retained paths, archive metadata, signature checks, text lengths, and regular-expression evaluation are bounded.
 - ZIP central-directory structure must pass bounded preflight before the standard archive parser can allocate entry objects.
-- ZIP entry bodies are read only through bounded streams and are never extracted to disk; declared size is reconciled with observed EOF. Valid nested ZIPs are recursively inspected in memory under shared depth, count, byte, entry, and time budgets, while unsupported, malformed, unread, or over-limit containers remain explicitly incomplete.
+- ZIP entry bodies are read only through bounded streams and are never extracted to disk; declared size is reconciled with observed EOF. The runtime itself stops at the declared size, so stored and deflated bodies are read past it; a Deflate64 body, which only the runtime can decode, stays explicitly incomplete. Valid nested ZIPs are recursively inspected in memory under shared depth, count, byte, entry, and time budgets, while unsupported, malformed, unread, or over-limit containers remain explicitly incomplete.
 - Top-level OLE uses a non-writable view of the existing inspection handle and strict parser validation. Lazy traversal is limited to 10,000 entries and storage depth 32; each stream is limited to 64 MiB, each file to 256 MiB, and the scan to 1 GiB of structured body reads. Parser errors, regex timeouts, and unread declared bodies retain explicit incomplete coverage. Inputs are not extracted or written back.
 - OLE and ZIP share one structured-inspection clock per file (30 seconds) and cumulative scan time (120 seconds). Limits are cooperative: a synchronous OS read or parser operation already in progress cannot be forcibly interrupted by these guards. The existing ZIP coverage fields count only ZIP body bytes; OLE reads consume the shared budget separately.
 - VBA macro bodies and Windows Installer tables/actions are not decoded. Recognized VBA names and any top-level OLE with an MSI/MSP extension retain incomplete structure. Name evidence does not identify every renamed installer, encrypted payload, or embedded format; the synthetic fixtures are not a real-world Office/MSI compatibility suite.
@@ -185,7 +185,8 @@ would break the running product, and a control that cannot stay on is worse than
   a valid nested ZIP even when its entry name has no archive extension, and preserve its full logical path.
 - `--self-test` must reject a fourth nested ZIP level, the thirty-third nested ZIP, an over-buffer nested
   ZIP, and a malformed named nested ZIP as `INCOMPLETE`, while proving that no nested entry is written beside the fixture.
-- `--self-test` must scan an entry whose central directory declares zero bytes, preserve the primary PDF
+- `--self-test` must scan a stored and a deflated entry whose central directory declares zero bytes, report
+  an honest deflated entry as complete and a Deflate64 entry as incomplete, preserve the primary PDF
   side of a PDF+ZIP polyglot, keep a malformed ZIP-like tail incomplete, recover both fixed and extensible-data
   prefixed ZIP64 records, keep disguised nested OLE/ISO/PE content incomplete, and never render an unknown
   archive-body total as fully covered. A lower-weight decoy entry must not suppress the same capability in
