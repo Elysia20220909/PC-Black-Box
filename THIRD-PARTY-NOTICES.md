@@ -25,7 +25,7 @@ selects for `net10.0-windows10.0.17763.0`, not from `packages.lock.json`, so the
 SDK used for the build. Check the product `deps.json` of the build actually distributed.
 
 - Package for current main builds: [Microsoft.Windows.SDK.NET.Ref 10.0.17763.87](https://www.nuget.org/packages/Microsoft.Windows.SDK.NET.Ref/10.0.17763.87),
-  resolved by the .NET 11.0.100 SDK. It carries `Microsoft.Windows.SDK.NET.dll` 10.0.17763.86 and
+  resolved by the .NET 11.0.101 SDK. It carries `Microsoft.Windows.SDK.NET.dll` 10.0.17763.86 and
   `WinRT.Runtime.dll` 2.3.1.54291.
 - The published 0.14.0-preview.1 ZIP was built with an earlier SDK. Its `deps.json` names
   Microsoft.Windows.SDK.NET.Ref 10.0.17763.57 (`Microsoft.Windows.SDK.NET.dll` 10.0.17763.55,
@@ -52,15 +52,15 @@ Microsoft.NETCore.App.Host.win-x64 pack during the build and writes the applicat
 Windows resources into it. It only starts the application: the release ZIP is framework-dependent
 and does not contain the .NET Desktop Runtime.
 
-- Package for current main builds: [Microsoft.NETCore.App.Host.win-x64 10.0.15](https://www.nuget.org/packages/Microsoft.NETCore.App.Host.win-x64/10.0.15),
+- Package for current main builds: [Microsoft.NETCore.App.Host.win-x64 10.0.16](https://www.nuget.org/packages/Microsoft.NETCore.App.Host.win-x64/10.0.16),
   pinned by `tests/pack-manifest.json`. It is outside `packages.lock.json`, and its version follows the
   SDK used for the build.
 - Copyright (c) .NET Foundation and Contributors.
 - License: MIT, declared by the package's nuspec. Its `LICENSE.TXT` is reproduced below and has the same text as
-  [`src/runtime/LICENSE.TXT`](https://github.com/dotnet/dotnet/blob/8e0f8ed2312954727f8919d7d1c2f78b483b4ee7/src/runtime/LICENSE.TXT)
-  in dotnet/dotnet at `8e0f8ed`, the commit the package names as its source.
+  [`src/runtime/LICENSE.TXT`](https://github.com/dotnet/dotnet/blob/70751fcf866e05a69b085a8d9e233b5da81aef80/src/runtime/LICENSE.TXT)
+  in dotnet/dotnet at `70751fc`, the commit the package names as its source.
 - The package's `THIRD-PARTY-NOTICES.TXT` has the same text as
-  [`src/runtime/THIRD-PARTY-NOTICES.TXT`](https://github.com/dotnet/dotnet/blob/8e0f8ed2312954727f8919d7d1c2f78b483b4ee7/src/runtime/THIRD-PARTY-NOTICES.TXT)
+  [`src/runtime/THIRD-PARTY-NOTICES.TXT`](https://github.com/dotnet/dotnet/blob/70751fcf866e05a69b085a8d9e233b5da81aef80/src/runtime/THIRD-PARTY-NOTICES.TXT)
   at the same commit. That file covers the whole .NET runtime. Which of its components are compiled into
   the apphost has not been determined, and the release ZIP does not bundle it.
 - The source package version of the apphost in the published 0.14.0-preview.1 ZIP has not been verified,
