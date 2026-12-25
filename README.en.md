@@ -79,7 +79,7 @@ During preparation of 0.13.0-preview.1, the extracted DLL passed 111 self-tests,
 
 ## For developers
 
-Confirm the applicable usage and modification terms, then review the source and dependencies before building. Development requires [Git](https://git-scm.com/downloads) and the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0) (`global.json` selects 11.0.100 or a later patch). These commands obtain main; they are not instructions for reproducing the published preview.
+Confirm the applicable usage and modification terms, then review the source and dependencies before building. Development requires [Git](https://git-scm.com/downloads) and the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0) (`global.json` selects 11.0.101 or a later patch). These commands obtain main; they are not instructions for reproducing the published preview.
 
 ~~~powershell
 git clone --branch main https://github.com/Elysia20220909/PC-Black-Box.git
