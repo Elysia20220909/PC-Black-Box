@@ -23,8 +23,8 @@ if ($TemporaryDirectory)
 {
     $fixtures = Join-Path $TemporaryDirectory 'runtime-floor'
     & (Join-Path $PSScriptRoot 'Test-RuntimeFloor.ps1') -AssemblyPath $assembly `
-        -BelowFloorDotNet (Join-Path $fixtures '10.0.14\dotnet.exe') `
-        -AtFloorDotNet (Join-Path $fixtures '10.0.15\dotnet.exe')
+        -BelowFloorDotNet (Join-Path $fixtures '10.0.15\dotnet.exe') `
+        -AtFloorDotNet (Join-Path $fixtures '10.0.16\dotnet.exe')
 }
 
 function Invoke-CheckedProduct {
