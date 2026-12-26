@@ -12,6 +12,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # init and analyze must run the same version; separate proposals fail the analysis.
+    groups:
+      codeql-action:
+        patterns:
+          - github/codeql-action*
   - package-ecosystem: dotnet-sdk
     directory: /
     schedule:
