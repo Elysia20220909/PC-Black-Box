@@ -172,7 +172,10 @@ internal static partial class ProductSelfTest
             Require(TestEmbeddedArchiveRiskNeedsCorroboration(), ref checks);
             Require(TestArchiveCapabilityFindingUpgradesToActiveEntry(), ref checks);
             Require(TestDirectoryNamedArchiveEntryBodyIsScanned(), ref checks);
-            Require(TestUnderreportedArchiveEntryBodyIsStillScanned(), ref checks);
+            Require(TestUnderreportedArchiveEntryBodyIsStillScanned(CompressionLevel.NoCompression), ref checks);
+            Require(TestUnderreportedArchiveEntryBodyIsStillScanned(CompressionLevel.Optimal), ref checks);
+            Require(TestHonestDeflatedArchiveEntryIsComplete(), ref checks);
+            Require(TestDeflate64ArchiveEntryStaysIncomplete(), ref checks);
             Require(TestPdfZipPolyglotInspectsBothFormats(), ref checks);
             Require(TestMalformedEmbeddedZipIsIncomplete(), ref checks);
             Require(TestHiddenNestedArchiveIsRecursivelyInspected(), ref checks);
@@ -1182,18 +1185,11 @@ internal static partial class ProductSelfTest
                    file.ArchiveContentScannedBytes == body.Length;
         });
 
-    private static bool TestUnderreportedArchiveEntryBodyIsStillScanned() =>
+    private static bool TestUnderreportedArchiveEntryBodyIsStillScanned(CompressionLevel level) =>
         WithFixtureDirectory(directory =>
         {
             byte[] body = Encoding.ASCII.GetBytes("WriteProcessMemory");
-            using var archiveBytes = new MemoryStream();
-            using (var archive = new ZipArchive(archiveBytes, ZipArchiveMode.Create, leaveOpen: true))
-            {
-                using Stream entry = archive.CreateEntry("payload.ps1", CompressionLevel.NoCompression).Open();
-                entry.Write(body);
-            }
-
-            byte[] malformed = archiveBytes.ToArray();
+            byte[] malformed = CreateZipBytes("payload.ps1", body, level);
             int centralOffset = FindSignatureOffset(malformed, 0x02014B50);
             if (centralOffset < 0) return false;
             BinaryPrimitives.WriteUInt32LittleEndian(malformed.AsSpan(centralOffset + 24), 0);
@@ -1208,6 +1204,47 @@ internal static partial class ProductSelfTest
                    file.ArchiveContentScannedBytes == body.Length &&
                    file.ArchiveContentTotalKnown &&
                    file.ArchiveContentEligibleBytes == body.Length &&
+                   file.InspectionLimited &&
+                   result.IsPartial;
+        });
+
+    private static bool TestHonestDeflatedArchiveEntryIsComplete() =>
+        WithFixtureDirectory(directory =>
+        {
+            byte[] body = Encoding.ASCII.GetBytes("WriteProcessMemory");
+            string path = Path.Combine(directory, "deflated.zip");
+            File.WriteAllBytes(path, CreateZipBytes("payload.ps1", body, CompressionLevel.Optimal));
+
+            ScanResult result = Inspect(path);
+            if (result.Files.Count != 1) return false;
+            FileAnalysis file = result.Files[0];
+            return file.Indicators.Any(indicator => indicator.Code.Equals("archive-entry-process-injection", StringComparison.Ordinal)) &&
+                   !file.Indicators.Any(indicator => indicator.Code.Equals("archive-entry-size-mismatch", StringComparison.Ordinal)) &&
+                   file.ArchiveContentScannedBytes == body.Length &&
+                   file.ArchiveContentTotalKnown &&
+                   !file.InspectionLimited;
+        });
+
+    private static bool TestDeflate64ArchiveEntryStaysIncomplete() =>
+        WithFixtureDirectory(directory =>
+        {
+            // A short deflated body is valid Deflate64 as well, so changing the two method fields is enough.
+            const ushort deflate64 = 9;
+            byte[] archive = CreateZipBytes("payload.ps1", Encoding.ASCII.GetBytes("WriteProcessMemory"), CompressionLevel.Optimal);
+            int localOffset = FindSignatureOffset(archive, 0x04034B50);
+            int centralOffset = FindSignatureOffset(archive, 0x02014B50);
+            if (localOffset < 0 || centralOffset < 0) return false;
+            BinaryPrimitives.WriteUInt16LittleEndian(archive.AsSpan(localOffset + 8), deflate64);
+            BinaryPrimitives.WriteUInt16LittleEndian(archive.AsSpan(centralOffset + 10), deflate64);
+            string path = Path.Combine(directory, "deflate64.zip");
+            File.WriteAllBytes(path, archive);
+
+            ScanResult result = Inspect(path);
+            if (result.Files.Count != 1) return false;
+            FileAnalysis file = result.Files[0];
+            return file.Indicators.Any(indicator => indicator.Code.Equals("archive-entry-process-injection", StringComparison.Ordinal)) &&
+                   file.Indicators.Any(indicator => indicator.Code.Equals("archive-entry-read-error", StringComparison.Ordinal)) &&
+                   !file.ArchiveContentTotalKnown &&
                    file.InspectionLimited &&
                    result.IsPartial;
         });
@@ -1782,14 +1819,17 @@ internal static partial class ProductSelfTest
         return stream;
     }
 
-    private static byte[] CreateZipBytes(string? entryName = null, byte[]? content = null)
+    private static byte[] CreateZipBytes(
+        string? entryName = null,
+        byte[]? content = null,
+        CompressionLevel level = CompressionLevel.NoCompression)
     {
         using var stream = new MemoryStream();
         using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
         {
             if (entryName is not null)
             {
-                using Stream entry = archive.CreateEntry(entryName, CompressionLevel.NoCompression).Open();
+                using Stream entry = archive.CreateEntry(entryName, level).Open();
                 if (content is not null) entry.Write(content);
             }
         }

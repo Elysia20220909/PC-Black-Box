@@ -166,7 +166,7 @@ The design adapts ideas about code trust and strict capability boundaries emphas
 - ZIP entries are scanned without disk extraction, and valid nested ZIPs are recursively examined within shared budgets. This is neither a malware-signature engine nor a runtime sandbox.
 - Nested 7-Zip / RAR / GZip / Cabinet / OLE / ISO content, malformed ZIPs, encrypted nested ZIPs, and over-limit or unreadable nested ZIPs are not opened and remain `INCOMPLETE`.
 - A bounded prefixed ZIP / ZIP64 payload is recovered and inspected, but the prefix remains unparsed and therefore `INCOMPLETE`.
-- A ZIP polyglot with PDF / PE / script or another primary format keeps both inspection surfaces. Declared entry-body sizes are not trusted; a difference from observed EOF is reported as `INCOMPLETE`.
+- A ZIP polyglot with PDF / PE / script or another primary format keeps both inspection surfaces. Declared entry-body sizes are not trusted; a difference from observed EOF is reported as `INCOMPLETE`. A Deflate64 entry body is inspected, but it stays `INCOMPLETE` because its real end cannot be confirmed.
 - Split ZIPs, encrypted central directories, and ambiguous multiple EOCD records are warned about without internal inspection.
 - Comments in scripts can match capability terms, so every finding needs context.
 - VirusTotal and other external reputation sources, multiple antivirus engines, cloud-known hashes, and dynamic analysis are not included.
