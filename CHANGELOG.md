@@ -4,6 +4,7 @@
 
 - Added a text-size button beside `JA / EN` with three steps: standard, small, and smallest. It starts at small, applies at once, and is kept in `settings.json` with the language. A missing or unknown value falls back to small.
 - Restyled the window after Fluent 2 and wrote its rules down in `DESIGN.md`. This fixes the risk value that was cut off in a small window, the white text on the yellow button, the white scroll bars, and table cells that did not line up with their headers. Rows in the file list are taller, so fewer fit on screen.
+- Stopped `tests/Test-WorkflowGates.ps1` from counting a release gate that may not run. It matched gate paths anywhere in the workflow text, so a gate in a step with its own `if:`, in a `continue-on-error` step, or named only in a step's `name:` still passed the check. It now reads each step's `run:` value and counts a release gate only from a step that always runs and stops the job when it fails.
 
 ## 0.15.0-preview.1 — 2026-12-03
 
