@@ -1,79 +1,1139 @@
 <Window x:Class="DestinyBlackBox.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="PC Black Box"
         Width="980" Height="690"
         MinWidth="900" MinHeight="620"
         WindowStartupLocation="CenterScreen"
         Icon="assets/pc-black-box.ico"
-        WindowStyle="None"
-        ResizeMode="CanResizeWithGrip"
-        Background="Transparent"
+        WindowStyle="SingleBorderWindow"
+        ResizeMode="CanResize"
+        Background="{StaticResource WindowBrush}"
         Foreground="{StaticResource TextBrush}"
-        FontFamily="Segoe UI, Yu Gothic UI"
+        FontFamily="Segoe UI Variable Text, Segoe UI, Yu Gothic UI"
         FontSize="{DynamicResource BodySize}"
-        AllowsTransparency="True"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display"
         AllowDrop="True"
-        Drop="Window_Drop"
+        DragEnter="Window_DragEnter"
         DragOver="Window_DragOver"
-        PreviewKeyDown="Window_PreviewKeyDown">
-    <Border Background="{StaticResource WindowBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="{StaticResource Corner}">
+        DragLeave="Window_DragLeave"
+        Drop="Window_Drop"
+        PreviewKeyDown="Window_PreviewKeyDown"
+        SizeChanged="Window_SizeChanged"
+        StateChanged="Window_StateChanged">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="38"
+                            ResizeBorderThickness="6"
+                            GlassFrameThickness="0,0,0,1"
+                            CornerRadius="0"
+                            UseAeroCaptionButtons="False" />
+    </shell:WindowChrome.WindowChrome>
+
+    <Border x:Name="WindowChromeBorder"
+            Background="{StaticResource WindowBrush}"
+            BorderBrush="{StaticResource BorderSubtleBrush}"
+            BorderThickness="1">
         <Grid>
-            <Grid.RowDefinitions>
-                <RowDefinition Height="48" />
-                <RowDefinition Height="40" />
-                <RowDefinition Height="*" />
-                <RowDefinition Height="32" />
-            </Grid.RowDefinitions>
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="38" />
+                    <RowDefinition Height="42" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="32" />
+                </Grid.RowDefinitions>
 
-            <Grid Grid.Row="0" Background="{StaticResource ChromeBrush}" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
-                    <Border Width="24" Height="24" Background="{StaticResource AccentBrush}" CornerRadius="{StaticResource Corner}" Margin="0,0,8,0">
-                        <Grid>
-                            <Rectangle Width="10" Height="10" Stroke="{StaticResource OnAccentBrush}" StrokeThickness="2" />
-                            <Ellipse Width="3" Height="3" Fill="{StaticResource OnAccentBrush}" />
+                <!-- Row 0: 38px Native-Chrome Title Bar -->
+                <Border Grid.Row="0"
+                        Background="{StaticResource ChromeBrush}"
+                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                        BorderThickness="0,0,0,1">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
+                            <!-- Pure XAML geometric Black Box mark (24px optical grid, #FACD00 brand mark) -->
+                            <Viewbox Width="18" Height="18" Margin="0,0,8,0" VerticalAlignment="Center">
+                                <Canvas Width="24" Height="24">
+                                    <Path Data="M3,4 L21,4 L21,20 L3,20 Z"
+                                          Stroke="{StaticResource AccentBrush}"
+                                          StrokeThickness="2.2"
+                                          StrokeLineJoin="Round" />
+                                    <Path Data="M9.5,9.5 L14.5,9.5 L14.5,14.5 L9.5,14.5 Z"
+                                          Fill="{StaticResource AccentBrush}" />
+                                </Canvas>
+                            </Viewbox>
+                            <TextBlock Text="PC Black Box" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
+                            <Border Background="{StaticResource GoodTintBrush}"
+                                    BorderBrush="{StaticResource BorderSubtleBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="{StaticResource ChipCorner}"
+                                    Padding="7,2"
+                                    Margin="10,0,0,0"
+                                    VerticalAlignment="Center">
+                                <TextBlock x:Name="ReadOnlyBadgeText"
+                                           Text="読み取り専用"
+                                           FontSize="{DynamicResource CaptionSize}"
+                                           FontWeight="Medium"
+                                           Foreground="{StaticResource GoodBrush}" />
+                            </Border>
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                            <Button x:Name="TextSizeButton" Content="文字: 小" Style="{StaticResource ChromeUtilityButton}" Click="TextSize_Click" />
+                            <Button x:Name="LanguageButton" Content="English" Style="{StaticResource ChromeUtilityButton}" Click="Language_Click" />
+                            <Border Width="1" Height="16" Background="{StaticResource BorderSubtleBrush}" VerticalAlignment="Center" Margin="4,0" />
+                            <Button x:Name="MinimizeButton" Style="{StaticResource ChromeUtilityButton}" Width="40" Padding="0" Click="Minimize_Click">
+                                <Path Width="10" Height="10" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2" Data="M0,5 L10,5" />
+                            </Button>
+                            <Button x:Name="MaximizeButton" Style="{StaticResource ChromeUtilityButton}" Width="40" Padding="0" Click="Maximize_Click">
+                                <Path x:Name="MaximizeIconPath" Width="10" Height="10" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2" Data="M0.5,0.5 L9.5,0.5 L9.5,9.5 L0.5,9.5 Z" />
+                            </Button>
+                            <Button x:Name="CloseButton" Style="{StaticResource ChromeCloseButton}" Click="Close_Click">
+                                <Path Width="10" Height="10" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2" Data="M1,1 L9,9 M9,1 L1,9" />
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Row 1: 42px Unified Command & Target Bar -->
+                <Border Grid.Row="1"
+                        Background="{StaticResource ChromeBrush}"
+                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                        BorderThickness="0,0,0,1">
+                    <Grid>
+                        <Grid Margin="10,0,12,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Stretch">
+                                <RadioButton x:Name="OverviewNav" GroupName="MainNav" Style="{StaticResource NavTabRadio}" IsChecked="True" Click="OverviewNav_Click">
+                                    <TextBlock x:Name="OverviewNavLabel" Text="概要" VerticalAlignment="Center" />
+                                </RadioButton>
+                                <RadioButton x:Name="FilesNav" GroupName="MainNav" Style="{StaticResource NavTabRadio}" Click="FilesNav_Click">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock x:Name="FilesNavLabel" Text="ファイル" VerticalAlignment="Center" />
+                                        <Border x:Name="FilesNavCountBadge"
+                                                Background="{StaticResource PanelAltBrush}"
+                                                BorderBrush="{StaticResource BorderSubtleBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="{StaticResource ChipCorner}"
+                                                Padding="5,0"
+                                                Margin="6,0,0,0"
+                                                VerticalAlignment="Center"
+                                                Visibility="Collapsed">
+                                            <TextBlock x:Name="FilesNavCountText"
+                                                       Text="0"
+                                                       FontFamily="Consolas"
+                                                       FontSize="{DynamicResource CaptionSize}"
+                                                       Foreground="{StaticResource TextBrush}" />
+                                        </Border>
+                                    </StackPanel>
+                                </RadioButton>
+                                <RadioButton x:Name="ReportNav" GroupName="MainNav" Style="{StaticResource NavTabRadio}" Click="ReportNav_Click">
+                                    <TextBlock x:Name="ReportNavLabel" Text="レポート" VerticalAlignment="Center" />
+                                </RadioButton>
+                            </StackPanel>
+
+                            <!-- Target leaf pill (ToolTip intentionally null to never expose full paths) -->
+                            <Border x:Name="TargetPillBorder"
+                                    Grid.Column="1"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Center"
+                                    Background="{StaticResource PanelAltBrush}"
+                                    BorderBrush="{StaticResource BorderSubtleBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="{StaticResource ChipCorner}"
+                                    Padding="8,4"
+                                    Margin="12,0,8,0">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Path x:Name="TargetPillIcon"
+                                          Width="12" Height="12"
+                                          Stretch="Uniform"
+                                          VerticalAlignment="Center"
+                                          Margin="0,0,6,0"
+                                          Fill="{StaticResource MutedBrush}"
+                                          Data="M2,3 L7,3 L8.5,5 L14,5 L14,13 L2,13 Z" />
+                                    <TextBlock x:Name="TargetPillText"
+                                               Grid.Column="1"
+                                               Text="対象未選択"
+                                               FontSize="{DynamicResource CaptionSize}"
+                                               Foreground="{StaticResource MutedBrush}"
+                                               TextTrimming="CharacterEllipsis"
+                                               ToolTip="{x:Null}"
+                                               VerticalAlignment="Center" />
+                                </Grid>
+                            </Border>
+
+                            <!-- Target action cluster (hidden during Overview Idle to avoid duplicate select CTAs) -->
+                            <StackPanel x:Name="ToolbarTargetActions" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="SelectFileButton" Content="ファイル" Style="{StaticResource ToolbarGhostButton}" Click="SelectFile_Click" />
+                                <Button x:Name="SelectFolderButton" Content="フォルダー" Style="{StaticResource ToolbarGhostButton}" Margin="6,0,0,0" Click="SelectFolder_Click" />
+                                <Button x:Name="InspectButton" Content="調査開始" Style="{StaticResource ToolbarGhostButton}" Margin="6,0,0,0" IsEnabled="False" Click="Inspect_Click" />
+                                <Button x:Name="CancelButton" Content="停止" Style="{StaticResource ToolbarGhostButton}" Margin="6,0,0,0" Visibility="Collapsed" Click="Cancel_Click" />
+                            </StackPanel>
                         </Grid>
-                    </Border>
-                    <TextBlock Text="PC BLACK BOX" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
-                    <TextBlock Text=" / DOWNLOAD INSPECTOR" Style="{StaticResource CaptionText}" Margin="8,0,0,0" VerticalAlignment="Center" />
-                    <TextBlock x:Name="ReadOnlyBadgeText" Text="READ ONLY" Foreground="{StaticResource GoodBrush}" FontSize="{DynamicResource CaptionSize}" Margin="16,0,0,0" VerticalAlignment="Center" />
-                </StackPanel>
-                <StackPanel Grid.Column="1" Orientation="Horizontal">
-                    <Button Content="—" Style="{StaticResource NavButton}" Width="48" Padding="0" AutomationProperties.Name="Minimize" Click="Minimize_Click" />
-                    <Button Content="×" Style="{StaticResource NavButton}" Width="48" Padding="0" FontSize="{DynamicResource TitleSize}" AutomationProperties.Name="Close" Click="Close_Click" />
-                </StackPanel>
-            </Grid>
 
-            <Grid Grid.Row="1" Background="{StaticResource ChromeBrush}">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <StackPanel Orientation="Horizontal">
-                    <Button x:Name="OverviewNav" Content="OVERVIEW" Style="{StaticResource NavButton}" Tag="active" Click="OverviewNav_Click" />
-                    <Button x:Name="FilesNav" Content="FILES" Style="{StaticResource NavButton}" Click="FilesNav_Click" />
-                    <Button x:Name="ReportNav" Content="REPORT" Style="{StaticResource NavButton}" Click="ReportNav_Click" />
-                </StackPanel>
-                <StackPanel Grid.Column="1" Orientation="Horizontal">
-                    <Button x:Name="TextSizeButton" Content="文字: 小" Style="{StaticResource NavButton}" Click="TextSize_Click" />
-                    <Button x:Name="LanguageButton" Content="JA / EN" Style="{StaticResource NavButton}" Click="Language_Click" />
-                </StackPanel>
-            </Grid>
+                        <!-- Height-reserved 3px scan progress bar (Hidden when idle to prevent layout jump) -->
+                        <ProgressBar x:Name="ScanProgressBar"
+                                     Height="3"
+                                     VerticalAlignment="Bottom"
+                                     Minimum="0" Maximum="100" Value="0"
+                                     Foreground="{StaticResource AccentBrush}"
+                                     Background="Transparent"
+                                     BorderThickness="0"
+                                     Visibility="Hidden" />
+                    </Grid>
+                </Border>
 
-            <Grid Grid.Row="2" Margin="16">
-                <Grid x:Name="OverviewPage">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="1.08*" />
-                        <ColumnDefinition Width="0.92*" />
-                    </Grid.ColumnDefinitions>
+                <!-- Row 2: Main Content Area -->
+                <Grid Grid.Row="2" Margin="16,12,16,12">
+                    <!-- ==================== OVERVIEW PAGE ==================== -->
+                    <Grid x:Name="OverviewPage">
+                        <!-- (A) Overview Idle / Ready / Blocked / Cancelled / Error Workbench -->
+                        <Grid x:Name="OverviewIdleView">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
 
-                    <Grid Margin="0,0,16,0">
+                            <Border x:Name="DropZone"
+                                    Grid.Row="0"
+                                    Background="{StaticResource PanelBrush}"
+                                    BorderBrush="{StaticResource BorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="{StaticResource Corner}"
+                                    Padding="20,16">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="44" Height="44"
+                                            Background="{StaticResource PanelAltBrush}"
+                                            BorderBrush="{StaticResource BorderSubtleBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="{StaticResource Corner}"
+                                            VerticalAlignment="Top"
+                                            Margin="0,2,18,0">
+                                        <Path Width="20" Height="20"
+                                              Stretch="Uniform"
+                                              Fill="{StaticResource MutedBrush}"
+                                              Data="M9,2 L11,2 L11,11 L14.5,7.5 L16,9 L10,15 L4,9 L5.5,7.5 L9,11 Z M3,16 L17,16 L17,18 L3,18 Z" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1">
+                                        <TextBlock x:Name="IdleHeaderText"
+                                                   Text="調査するファイルやフォルダーをここへドロップ"
+                                                   Style="{StaticResource PageTitle}"
+                                                   TextWrapping="Wrap" />
+                                        <TextBlock x:Name="IdleTargetLeafText"
+                                                   Text=""
+                                                   FontFamily="Consolas"
+                                                   FontSize="{DynamicResource BodySize}"
+                                                   Foreground="{StaticResource TextBrush}"
+                                                   Margin="0,6,0,0"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   ToolTip="{x:Null}"
+                                                   Visibility="Collapsed" />
+                                        <TextBlock x:Name="IdleSubText"
+                                                   Text="対象は実行・変更せず、完全オフラインで静的に解析します。"
+                                                   Style="{StaticResource BodyText}"
+                                                   Foreground="{StaticResource MutedBrush}"
+                                                   TextWrapping="Wrap"
+                                                   LineHeight="{DynamicResource WrappedLineHeight}"
+                                                   Margin="0,6,0,0" />
+                                        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                            <Button x:Name="IdleSelectFileButton" Content="ファイルを選ぶ" Style="{StaticResource PrimaryKeyButton}" Click="SelectFile_Click" />
+                                            <Button x:Name="IdleSelectFolderButton" Content="フォルダーを選ぶ" Style="{StaticResource GhostButton}" Margin="8,0,0,0" Click="SelectFolder_Click" />
+                                            <Button x:Name="IdleInspectButton" Content="調査開始" Style="{StaticResource PrimaryKeyButton}" Margin="8,0,0,0" Visibility="Collapsed" Click="Inspect_Click" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <Grid Grid.Row="1" Margin="0,12,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <Border Grid.Column="0" Style="{StaticResource Panel}">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock x:Name="ScopeInspectTitleText" Text="調査するもの" Style="{StaticResource SectionTitle}" />
+                                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,8,0,0">
+                                            <ItemsControl x:Name="IdleInspectScopeList">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="0,0,0,1" Padding="0,0,0,6" Margin="0,0,0,6">
+                                                            <StackPanel>
+                                                                <TextBlock Text="{Binding Heading}" FontSize="{DynamicResource CaptionSize}" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" TextWrapping="Wrap" />
+                                                                <TextBlock Text="{Binding Detail}" Style="{StaticResource CaptionText}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                                            </StackPanel>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </ScrollViewer>
+                                    </Grid>
+                                </Border>
+
+                                <Border Grid.Column="2" Style="{StaticResource Panel}">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <DockPanel>
+                                            <TextBlock x:Name="ScopeNeverTitleText" Text="しないこと・防御境界" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
+                                            <Border Background="{StaticResource GoodTintBrush}"
+                                                    BorderBrush="{StaticResource BorderSubtleBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="{StaticResource ChipCorner}"
+                                                    Padding="7,2"
+                                                    HorizontalAlignment="Right"
+                                                    VerticalAlignment="Center">
+                                                <TextBlock x:Name="IdleSecurityBadgeText"
+                                                           Text="防御 16/16 +3"
+                                                           FontFamily="Consolas"
+                                                           FontSize="{DynamicResource CaptionSize}"
+                                                           Foreground="{StaticResource GoodBrush}" />
+                                            </Border>
+                                        </DockPanel>
+                                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,8,0,0">
+                                            <ItemsControl x:Name="IdleBoundaryList">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="0,0,0,1" Padding="0,0,0,6" Margin="0,0,0,6">
+                                                            <StackPanel>
+                                                                <TextBlock Text="{Binding Heading}" FontSize="{DynamicResource CaptionSize}" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" TextWrapping="Wrap" />
+                                                                <TextBlock Text="{Binding Detail}" Style="{StaticResource CaptionText}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                                            </StackPanel>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </ScrollViewer>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                        </Grid>
+
+                        <!-- (B) Overview Result View: 900px vertical stack <-> 1200px+ 2-pane workbench -->
+                        <Grid x:Name="OverviewResultView" Visibility="Collapsed">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition x:Name="OverviewLeftCol" Width="*" />
+                                <ColumnDefinition x:Name="OverviewGapCol" Width="0" />
+                                <ColumnDefinition x:Name="OverviewRightCol" Width="0" />
+                            </Grid.ColumnDefinitions>
+
+                            <!-- Primary Column: Verdict Hero + Evidence-First Findings List -->
+                            <Grid Grid.Column="0">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+
+                                <Border x:Name="VerdictHeroBorder"
+                                        Grid.Row="0"
+                                        Background="{StaticResource DangerTintBrush}"
+                                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="{StaticResource Corner}"
+                                        Padding="14,11"
+                                        Margin="0,0,0,10">
+                                    <StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Viewbox Grid.Column="0" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                                <TextBlock x:Name="VerdictBadgeText"
+                                                           Text="▲ HIGH+INCOMPLETE 85"
+                                                           FontSize="{DynamicResource TitleSize}"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{StaticResource DangerBrush}"
+                                                           Padding="0,0,6,0" />
+                                            </Viewbox>
+                                            <TextBlock x:Name="InlineMetricsText"
+                                                       Grid.Column="1"
+                                                       Text=""
+                                                       FontSize="{DynamicResource CaptionSize}"
+                                                       Foreground="{StaticResource TextBrush}"
+                                                       Typography.NumeralAlignment="Tabular"
+                                                       Padding="8,0,2,0"
+                                                       HorizontalAlignment="Right"
+                                                       VerticalAlignment="Center" />
+                                        </Grid>
+
+                                        <TextBlock x:Name="VerdictText"
+                                                   Text=""
+                                                   Style="{StaticResource BodyText}"
+                                                   TextWrapping="Wrap"
+                                                   LineHeight="{DynamicResource WrappedLineHeight}"
+                                                   Margin="0,5,0,0" />
+
+                                        <!-- Compact 5-Slot Integrity Meter (< 1200px) -->
+                                        <StackPanel x:Name="CompactCompletenessSection" Margin="0,9,0,0">
+                                            <ItemsControl x:Name="CompactAspectSlots">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <UniformGrid Rows="1" Columns="5" />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border Background="{Binding SlotBackground}"
+                                                                BorderBrush="{StaticResource BorderSubtleBrush}"
+                                                                BorderThickness="1"
+                                                                CornerRadius="{StaticResource ChipCorner}"
+                                                                Padding="7,4"
+                                                                Margin="2,0">
+                                                            <Grid>
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                    <ColumnDefinition Width="*" />
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                </Grid.ColumnDefinitions>
+                                                                <TextBlock Grid.Column="0"
+                                                                           Text="{Binding Glyph}"
+                                                                           FontSize="{DynamicResource CaptionSize}"
+                                                                           FontWeight="SemiBold"
+                                                                           Foreground="{Binding StatusBrush}"
+                                                                           Margin="0,0,4,0" />
+                                                                <TextBlock Grid.Column="1"
+                                                                           Text="{Binding ShortLabel}"
+                                                                           FontSize="{DynamicResource CaptionSize}"
+                                                                           Foreground="{StaticResource TextBrush}"
+                                                                           TextTrimming="CharacterEllipsis" />
+                                                                <TextBlock Grid.Column="2"
+                                                                           Text="{Binding ShortCount}"
+                                                                           FontFamily="Consolas"
+                                                                           FontSize="{DynamicResource CaptionSize}"
+                                                                           Foreground="{Binding StatusBrush}"
+                                                                           Padding="2,0"
+                                                                           Margin="4,0,0,0" />
+                                                            </Grid>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <TextBlock x:Name="CompactPartialReasonText"
+                                                       Text=""
+                                                       FontSize="{DynamicResource CaptionSize}"
+                                                       Foreground="{StaticResource WarnBrush}"
+                                                       TextWrapping="Wrap"
+                                                       Margin="2,5,0,0"
+                                                       Visibility="Collapsed" />
+                                        </StackPanel>
+
+                                        <!-- Single-File Fast-Path Evidence Bar (shown at < 1200px when target has exactly 1 file) -->
+                                        <Border x:Name="CompactSingleFileBar"
+                                                Background="{StaticResource PanelAltBrush}"
+                                                BorderBrush="{StaticResource BorderSubtleBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="{StaticResource ChipCorner}"
+                                                Padding="10,6"
+                                                Margin="0,9,0,0"
+                                                Visibility="Collapsed">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="SHA-256" Style="{StaticResource CaptionText}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                                <TextBox x:Name="CompactSingleFileSha256Box"
+                                                         Grid.Column="1"
+                                                         Style="{StaticResource SelectableFieldTextBox}"
+                                                         FontFamily="Consolas"
+                                                         FontSize="{DynamicResource CaptionSize}"
+                                                         TextWrapping="NoWrap"
+                                                         VerticalAlignment="Center" />
+                                                <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="8,0,0,0">
+                                                    <Button x:Name="CompactCopyHashButton" Content="SHA-256 をコピー" Style="{StaticResource ToolbarGhostButton}" Click="SpotlightCopyHash_Click" />
+                                                    <Button x:Name="CompactCopyUrlButton" Content="照会 URL をコピー" Style="{StaticResource ToolbarGhostButton}" Margin="6,0,0,0" Click="SpotlightCopyUrl_Click" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Evidence-First Findings List (pure DataTemplate, zero left 4px stripe) -->
+                                <Border Grid.Row="1" Style="{StaticResource Panel}" Padding="0">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <Border Grid.Row="0"
+                                                BorderBrush="{StaticResource BorderSubtleBrush}"
+                                                BorderThickness="0,0,0,1"
+                                                Padding="14,9">
+                                            <DockPanel>
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <TextBlock x:Name="FindingsTitleText" Text="主な所見" Style="{StaticResource SectionTitle}" />
+                                                    <TextBlock x:Name="FindingsCountText" Text="" Style="{StaticResource MonoCaption}" Margin="8,0,0,0" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                                <TextBlock x:Name="FindingsHintText"
+                                                           Text="項目を選んでファイル詳細へ"
+                                                           Style="{StaticResource CaptionText}"
+                                                           HorizontalAlignment="Right"
+                                                           VerticalAlignment="Center" />
+                                            </DockPanel>
+                                        </Border>
+                                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                                            <ItemsControl x:Name="FindingsList">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Button Style="{StaticResource FindingRowButton}"
+                                                                IsEnabled="{Binding IsClickable}"
+                                                                Tag="{Binding File}"
+                                                                AutomationProperties.Name="{Binding AutomationLabel}"
+                                                                Click="FindingRow_Click">
+                                                            <Grid>
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                    <ColumnDefinition Width="*" />
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                </Grid.ColumnDefinitions>
+                                                                <Border Grid.Column="0"
+                                                                        MinWidth="88"
+                                                                        Background="{Binding ChipBackground}"
+                                                                        BorderBrush="{Binding ChipBorder}"
+                                                                        BorderThickness="1"
+                                                                        CornerRadius="{StaticResource ChipCorner}"
+                                                                        Padding="7,3"
+                                                                        Margin="0,1,12,0"
+                                                                        VerticalAlignment="Top">
+                                                                    <TextBlock Text="{Binding ChipText}"
+                                                                               FontFamily="Consolas"
+                                                                               FontSize="{DynamicResource CaptionSize}"
+                                                                               FontWeight="SemiBold"
+                                                                               Foreground="{Binding ChipForeground}"
+                                                                               HorizontalAlignment="Center" />
+                                                                </Border>
+                                                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                                    <TextBlock Text="{Binding Message}"
+                                                                               FontSize="{DynamicResource BodySize}"
+                                                                               Foreground="{StaticResource TextBrush}"
+                                                                               TextWrapping="Wrap"
+                                                                               LineHeight="{DynamicResource WrappedLineHeight}" />
+                                                                    <TextBlock Text="{Binding FilePath}"
+                                                                               Style="{StaticResource MonoCaption}"
+                                                                               TextTrimming="CharacterEllipsis"
+                                                                               Margin="0,3,0,0"
+                                                                               Visibility="{Binding FileMetaVisibility}" />
+                                                                </StackPanel>
+                                                                <TextBlock Grid.Column="2"
+                                                                           Text="›"
+                                                                           FontSize="{DynamicResource TitleSize}"
+                                                                           Foreground="{StaticResource MutedBrush}"
+                                                                           VerticalAlignment="Center"
+                                                                           Margin="10,0,2,0"
+                                                                           Visibility="{Binding ChevronVisibility}" />
+                                                            </Grid>
+                                                        </Button>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </ScrollViewer>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+
+                            <!-- Right Wide Workbench Column (>= 1200px): 5-Aspect Telemetry + Spotlight Card + Baseline -->
+                            <ScrollViewer x:Name="OverviewWideWorkbench"
+                                          Grid.Column="2"
+                                          VerticalScrollBarVisibility="Auto"
+                                          Visibility="Collapsed">
+                                <StackPanel>
+                                    <Border Style="{StaticResource Panel}" Margin="0,0,0,12">
+                                        <StackPanel>
+                                            <DockPanel Margin="0,0,0,10">
+                                                <TextBlock x:Name="TelemetryTitleText" Text="調査の完全性（5 観点）" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
+                                                <Border x:Name="TelemetryStatusBadge"
+                                                        Background="{StaticResource WarnTintBrush}"
+                                                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="{StaticResource ChipCorner}"
+                                                        Padding="7,2"
+                                                        HorizontalAlignment="Right"
+                                                        VerticalAlignment="Center">
+                                                    <TextBlock x:Name="TelemetryStatusText"
+                                                               Text="△ 未完了"
+                                                               FontSize="{DynamicResource CaptionSize}"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{StaticResource WarnBrush}" />
+                                                </Border>
+                                            </DockPanel>
+
+                                            <ItemsControl x:Name="TelemetryAspectList">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="0,0,0,1" Padding="0,6">
+                                                            <Grid>
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                    <ColumnDefinition Width="*" />
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                </Grid.ColumnDefinitions>
+                                                                <TextBlock Grid.Column="0"
+                                                                           Text="{Binding Glyph}"
+                                                                           FontSize="{DynamicResource CaptionSize}"
+                                                                           FontWeight="SemiBold"
+                                                                           Foreground="{Binding StatusBrush}"
+                                                                           Width="18"
+                                                                           VerticalAlignment="Center" />
+                                                                <TextBlock Grid.Column="1"
+                                                                           Text="{Binding FullLabel}"
+                                                                           FontSize="{DynamicResource CaptionSize}"
+                                                                           Foreground="{StaticResource TextBrush}"
+                                                                           VerticalAlignment="Center" />
+                                                                <TextBlock Grid.Column="2"
+                                                                           Text="{Binding DetailStatus}"
+                                                                           FontFamily="Consolas"
+                                                                           FontSize="{DynamicResource CaptionSize}"
+                                                                           Foreground="{Binding StatusBrush}"
+                                                                           VerticalAlignment="Center"
+                                                                           Margin="8,0,0,0" />
+                                                            </Grid>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+
+                                            <Border x:Name="TelemetryReasonBorder"
+                                                    Background="{StaticResource WarnTintBrush}"
+                                                    BorderBrush="{StaticResource BorderSubtleBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="{StaticResource ChipCorner}"
+                                                    Padding="10,8"
+                                                    Margin="0,10,0,0">
+                                                <TextBlock x:Name="TelemetryReasonText"
+                                                           Text=""
+                                                           FontSize="{DynamicResource CaptionSize}"
+                                                           Foreground="{StaticResource TextBrush}"
+                                                           TextWrapping="Wrap"
+                                                           LineHeight="{DynamicResource WrappedLineHeight}" />
+                                            </Border>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border x:Name="SpotlightCard" Style="{StaticResource Panel}">
+                                        <StackPanel>
+                                            <DockPanel>
+                                                <TextBlock x:Name="SpotlightHeadingText" Text="最優先確認ファイル" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
+                                                <Border x:Name="SpotlightRiskBadge"
+                                                        Background="{StaticResource DangerTintBrush}"
+                                                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="{StaticResource ChipCorner}"
+                                                        Padding="7,2"
+                                                        HorizontalAlignment="Right"
+                                                        VerticalAlignment="Center">
+                                                    <TextBlock x:Name="SpotlightRiskText"
+                                                               Text="▲ HIGH 85"
+                                                               FontFamily="Consolas"
+                                                               FontSize="{DynamicResource CaptionSize}"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{StaticResource DangerBrush}" />
+                                                </Border>
+                                            </DockPanel>
+
+                                            <TextBox x:Name="SpotlightFilePathBox"
+                                                     Style="{StaticResource SelectableFieldTextBox}"
+                                                     FontFamily="Consolas"
+                                                     FontSize="{DynamicResource BodySize}"
+                                                     FontWeight="SemiBold"
+                                                     Margin="0,8,0,0" />
+                                            <TextBlock x:Name="SpotlightMetaText"
+                                                       Text=""
+                                                       Style="{StaticResource CaptionText}"
+                                                       TextWrapping="Wrap"
+                                                       LineHeight="{DynamicResource WrappedLineHeight}"
+                                                       Margin="0,4,0,0" />
+                                            <TextBlock x:Name="SpotlightOriginText"
+                                                       Text=""
+                                                       Style="{StaticResource CaptionText}"
+                                                       TextWrapping="Wrap"
+                                                       Margin="0,3,0,0"
+                                                       Visibility="Collapsed" />
+
+                                            <TextBlock Text="SHA-256" Style="{StaticResource CaptionText}" Margin="0,10,0,4" />
+                                            <Border Background="{StaticResource PanelAltBrush}"
+                                                    BorderBrush="{StaticResource BorderSubtleBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="{StaticResource ChipCorner}"
+                                                    Padding="8,6">
+                                                <TextBox x:Name="SpotlightSha256Box"
+                                                         Style="{StaticResource SelectableFieldTextBox}"
+                                                         FontFamily="Consolas"
+                                                         FontSize="{DynamicResource CaptionSize}" />
+                                            </Border>
+
+                                            <WrapPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                                <Button x:Name="SpotlightCopyHashButton" Content="SHA-256 をコピー" Style="{StaticResource GhostButton}" Margin="0,0,8,4" Click="SpotlightCopyHash_Click" />
+                                                <Button x:Name="SpotlightCopyUrlButton" Content="照会 URL をコピー" Style="{StaticResource GhostButton}" Margin="0,0,8,4" Click="SpotlightCopyUrl_Click" />
+                                                <Button x:Name="SpotlightOpenFileButton" Content="ファイル詳細へ" Style="{StaticResource GhostButton}" Margin="0,0,0,4" Click="SpotlightOpenFile_Click" />
+                                            </WrapPanel>
+                                            <TextBlock x:Name="SpotlightLookupHintText"
+                                                       Text="照会 URL を開くとハッシュが VirusTotal に渡ります。"
+                                                       Style="{StaticResource CaptionText}"
+                                                       TextWrapping="Wrap"
+                                                       Margin="0,4,0,0" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Grid>
+                    </Grid>
+
+                    <!-- ==================== FILES PAGE ==================== -->
+                    <Grid x:Name="FilesPage" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <Border Grid.Row="0" Style="{StaticResource Panel}" Padding="8,6" Margin="0,0,0,10">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" MinWidth="150" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <Grid Grid.Column="0">
+                                    <TextBox x:Name="FileSearchBox"
+                                             Style="{StaticResource FilterTextBox}"
+                                             TextChanged="FileSearchBox_TextChanged" />
+                                    <TextBlock x:Name="FileSearchHintText"
+                                               Text="ファイル名・種類・署名を検索"
+                                               Style="{StaticResource CaptionText}"
+                                               VerticalAlignment="Center"
+                                               Margin="10,0,8,0"
+                                               TextTrimming="CharacterEllipsis"
+                                               IsHitTestVisible="False" />
+                                </Grid>
+
+                                <Button x:Name="ClearSearchButton"
+                                        Grid.Column="1"
+                                        Content="×"
+                                        Width="28" Height="28" MinHeight="28"
+                                        Margin="4,0,0,0"
+                                        Padding="0"
+                                        IsEnabled="False"
+                                        Style="{StaticResource GhostButton}"
+                                        Click="ClearSearch_Click" />
+
+                                <StackPanel x:Name="FileFilterPanel" Grid.Column="2" Orientation="Horizontal" Margin="8,0,0,0" VerticalAlignment="Center">
+                                    <RadioButton x:Name="AllFilterRadio" GroupName="FileRiskFilter" CommandParameter="ALL" IsChecked="True" Style="{StaticResource FilterRadio}" Click="FileFilter_Click">
+                                        <TextBlock x:Name="AllFilterLabel" Text="すべて" />
+                                    </RadioButton>
+                                    <RadioButton x:Name="HighFilterRadio" GroupName="FileRiskFilter" CommandParameter="HIGH" Style="{StaticResource FilterRadio}" Margin="4,0,0,0" Click="FileFilter_Click">
+                                        <TextBlock x:Name="HighFilterLabel" Text="高" />
+                                    </RadioButton>
+                                    <RadioButton x:Name="ReviewFilterRadio" GroupName="FileRiskFilter" CommandParameter="REVIEW" Style="{StaticResource FilterRadio}" Margin="4,0,0,0" Click="FileFilter_Click">
+                                        <TextBlock x:Name="ReviewFilterLabel" Text="確認" />
+                                    </RadioButton>
+                                    <RadioButton x:Name="LowFilterRadio" GroupName="FileRiskFilter" CommandParameter="LOW" Style="{StaticResource FilterRadio}" Margin="4,0,0,0" Click="FileFilter_Click">
+                                        <TextBlock x:Name="LowFilterLabel" Text="低" />
+                                    </RadioButton>
+                                    <RadioButton x:Name="ClearFilterRadio" GroupName="FileRiskFilter" CommandParameter="CLEAR" Style="{StaticResource FilterRadio}" Margin="4,0,0,0" Click="FileFilter_Click">
+                                        <TextBlock x:Name="ClearFilterLabel" Text="所見なし" />
+                                    </RadioButton>
+                                    <RadioButton x:Name="IncompleteFilterRadio" GroupName="FileRiskFilter" CommandParameter="INCOMPLETE" Style="{StaticResource FilterRadio}" Margin="4,0,0,0" Click="FileFilter_Click">
+                                        <TextBlock x:Name="IncompleteFilterLabel" Text="未完了" />
+                                    </RadioButton>
+                                </StackPanel>
+
+                                <TextBlock x:Name="FileFilterCountText"
+                                           Grid.Column="3"
+                                           Text="0 / 0"
+                                           Style="{StaticResource MonoCaption}"
+                                           VerticalAlignment="Center"
+                                           Margin="8,0,2,0" />
+                            </Grid>
+                        </Border>
+
+                        <!-- Adaptive Split Area: 900px Top/Bottom <-> 1200px+ Left/Right + GridSplitter -->
+                        <Grid x:Name="FilesSplitGrid" Grid.Row="1">
+                            <Grid.RowDefinitions>
+                                <RowDefinition x:Name="FilesRow0" Height="0.92*" MinHeight="135" />
+                                <RowDefinition x:Name="FilesRowSplitter" Height="8" />
+                                <RowDefinition x:Name="FilesRow2" Height="1.08*" MinHeight="185" />
+                            </Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition x:Name="FilesCol0" Width="*" />
+                                <ColumnDefinition x:Name="FilesColSplitter" Width="0" />
+                                <ColumnDefinition x:Name="FilesCol2" Width="0" />
+                            </Grid.ColumnDefinitions>
+
+                            <DataGrid x:Name="FileGrid"
+                                      Grid.Row="0" Grid.Column="0"
+                                      AutoGenerateColumns="False"
+                                      IsReadOnly="True"
+                                      CanUserAddRows="False"
+                                      CanUserDeleteRows="False"
+                                      CanUserResizeRows="False"
+                                      CanUserReorderColumns="False"
+                                      HeadersVisibility="Column"
+                                      GridLinesVisibility="Horizontal"
+                                      HorizontalGridLinesBrush="{StaticResource BorderSubtleBrush}"
+                                      Background="{StaticResource PanelBrush}"
+                                      Foreground="{StaticResource TextBrush}"
+                                      BorderBrush="{StaticResource BorderBrush}"
+                                      BorderThickness="1"
+                                      RowBackground="{StaticResource PanelBrush}"
+                                      AlternatingRowBackground="{StaticResource PanelBrush}"
+                                      MinRowHeight="26"
+                                      SelectionMode="Single"
+                                      SelectionUnit="FullRow"
+                                      FontSize="{DynamicResource CaptionSize}"
+                                      SelectionChanged="FileGrid_SelectionChanged">
+                                <DataGrid.Resources>
+                                    <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="{StaticResource SelectedColor}" />
+                                    <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="{StaticResource TextColor}" />
+                                    <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="{StaticResource SelectedColor}" />
+                                    <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightTextBrushKey}" Color="{StaticResource TextColor}" />
+
+                                    <Style TargetType="DataGridColumnHeader">
+                                        <Setter Property="Background" Value="{StaticResource PanelAltBrush}" />
+                                        <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                        <Setter Property="BorderBrush" Value="{StaticResource BorderSubtleBrush}" />
+                                        <Setter Property="BorderThickness" Value="0,0,0,1" />
+                                        <Setter Property="Padding" Value="8,6" />
+                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                        <Setter Property="Cursor" Value="Hand" />
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="DataGridColumnHeader">
+                                                    <Border Background="{TemplateBinding Background}"
+                                                            BorderBrush="{TemplateBinding BorderBrush}"
+                                                            BorderThickness="{TemplateBinding BorderThickness}"
+                                                            Padding="{TemplateBinding Padding}">
+                                                        <Grid>
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <ContentPresenter Grid.Column="0"
+                                                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                                              VerticalAlignment="Center" />
+                                                            <TextBlock x:Name="SortGlyph"
+                                                                       Grid.Column="1"
+                                                                       Text=""
+                                                                       FontSize="{DynamicResource CaptionSize}"
+                                                                       Foreground="{StaticResource AccentBrush}"
+                                                                       VerticalAlignment="Center"
+                                                                       Margin="4,0,0,0" />
+                                                        </Grid>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                                                        </Trigger>
+                                                        <Trigger Property="SortDirection" Value="Ascending">
+                                                            <Setter TargetName="SortGlyph" Property="Text" Value="▲" />
+                                                            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                                                        </Trigger>
+                                                        <Trigger Property="SortDirection" Value="Descending">
+                                                            <Setter TargetName="SortGlyph" Property="Text" Value="▼" />
+                                                            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+
+                                    <Style TargetType="DataGridRow">
+                                        <Setter Property="Background" Value="{StaticResource PanelBrush}" />
+                                        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                                        <Setter Property="BorderThickness" Value="0" />
+                                        <Style.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter Property="Background" Value="{StaticResource PanelAltBrush}" />
+                                            </Trigger>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter Property="Background" Value="{StaticResource SelectedBrush}" />
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+
+                                    <Style TargetType="DataGridCell">
+                                        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRingInside}" />
+                                        <Setter Property="BorderThickness" Value="0" />
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="DataGridCell">
+                                                    <Border Background="{TemplateBinding Background}" Padding="8,2">
+                                                        <ContentPresenter VerticalAlignment="Center" />
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                        <Style.Triggers>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter Property="Background" Value="{StaticResource SelectedBrush}" />
+                                                <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </DataGrid.Resources>
+
+                                <DataGrid.Columns>
+                                    <DataGridTemplateColumn x:Name="RiskColumn" Header="リスク" SortMemberPath="RiskScore" Width="114">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding RiskDisplay}"
+                                                               FontFamily="Consolas"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{Binding RiskBrush}" />
+                                                    <TextBlock Text=" △"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{StaticResource WarnBrush}"
+                                                               Visibility="{Binding IncompleteVisibility}"
+                                                               ToolTip="{Binding IncompleteTooltip}" />
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+
+                                    <DataGridTextColumn x:Name="FileColumn" Header="ファイル" Binding="{Binding RelativePath}" SortMemberPath="RelativePath" Width="*" MinWidth="140">
+                                        <DataGridTextColumn.ElementStyle>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="FontFamily" Value="Consolas" />
+                                                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                                <Setter Property="ToolTip" Value="{Binding RelativePath}" />
+                                            </Style>
+                                        </DataGridTextColumn.ElementStyle>
+                                    </DataGridTextColumn>
+
+                                    <DataGridTextColumn x:Name="SizeColumn" Header="サイズ" Binding="{Binding SizeText}" SortMemberPath="Size" Width="84">
+                                        <DataGridTextColumn.HeaderStyle>
+                                            <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
+                                                <Setter Property="HorizontalContentAlignment" Value="Right" />
+                                            </Style>
+                                        </DataGridTextColumn.HeaderStyle>
+                                        <DataGridTextColumn.ElementStyle>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="FontFamily" Value="Consolas" />
+                                                <Setter Property="HorizontalAlignment" Value="Right" />
+                                                <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                                <Setter Property="Padding" Value="2,0" />
+                                            </Style>
+                                        </DataGridTextColumn.ElementStyle>
+                                    </DataGridTextColumn>
+
+                                    <DataGridTextColumn x:Name="TypeColumn" Header="種類" Binding="{Binding FileType}" SortMemberPath="FileType" Width="134">
+                                        <DataGridTextColumn.ElementStyle>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                            </Style>
+                                        </DataGridTextColumn.ElementStyle>
+                                    </DataGridTextColumn>
+
+                                    <DataGridTemplateColumn x:Name="SignatureColumn" Header="署名" SortMemberPath="SignatureStatus" Width="100">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding LocalizedSignature}"
+                                                           Foreground="{Binding SignatureBrush}"
+                                                           TextTrimming="CharacterEllipsis" />
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+
+                                    <DataGridTextColumn x:Name="Sha256Column" Header="SHA-256" Binding="{Binding Sha256Short}" SortMemberPath="Sha256" Width="146" Visibility="Collapsed">
+                                        <DataGridTextColumn.ElementStyle>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="FontFamily" Value="Consolas" />
+                                                <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                            </Style>
+                                        </DataGridTextColumn.ElementStyle>
+                                    </DataGridTextColumn>
+                                </DataGrid.Columns>
+                            </DataGrid>
+
+                            <GridSplitter x:Name="FilesSplitter"
+                                          Grid.Row="1" Grid.Column="0"
+                                          HorizontalAlignment="Stretch"
+                                          VerticalAlignment="Stretch"
+                                          ResizeDirection="Rows"
+                                          ResizeBehavior="PreviousAndNext"
+                                          Style="{StaticResource WorkbenchSplitter}" />
+
+                            <!-- Evidence-First High-Density Structured Inspector (compact 1-line metadata rows + VirusTotal hint) -->
+                            <Border x:Name="FileInspectorPanel"
+                                    Grid.Row="2" Grid.Column="0"
+                                    Style="{StaticResource Panel}"
+                                    Padding="12,9">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="*" />
+                                    </Grid.RowDefinitions>
+
+                                    <Grid Grid.Row="0" Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="InspectorFilePathBox"
+                                                 Grid.Column="0"
+                                                 Style="{StaticResource SelectableFieldTextBox}"
+                                                 FontFamily="Consolas"
+                                                 FontSize="{DynamicResource BodySize}"
+                                                 FontWeight="SemiBold"
+                                                 TextWrapping="Wrap"
+                                                 Margin="0,0,10,0"
+                                                 VerticalAlignment="Center" />
+
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                                            <Button x:Name="CopyHashButton" Content="SHA-256 をコピー" Style="{StaticResource ToolbarGhostButton}" IsEnabled="False" Click="CopyHash_Click" />
+                                            <Button x:Name="CopyLookupUrlButton" Content="照会 URL をコピー" Style="{StaticResource ToolbarGhostButton}" IsEnabled="False" Margin="6,0,0,0" Click="CopyLookupUrl_Click" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                                        <StackPanel>
+                                            <TextBlock x:Name="InspectorEmptyText"
+                                                       Text="ファイルを選択すると根拠と詳細を表示します。"
+                                                       Style="{StaticResource CaptionText}" />
+
+                                            <StackPanel x:Name="InspectorDetailContent" Visibility="Collapsed">
+                                                <Border x:Name="InspectorIncompleteBadge"
+                                                        Background="{StaticResource WarnTintBrush}"
+                                                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="{StaticResource ChipCorner}"
+                                                        Padding="8,3"
+                                                        Margin="0,0,0,5"
+                                                        HorizontalAlignment="Left"
+                                                        Visibility="Collapsed">
+                                                    <TextBlock x:Name="InspectorIncompleteText"
+                                                               Text="△ 未完了"
+                                                               FontSize="{DynamicResource CaptionSize}"
+                                                               Foreground="{StaticResource WarnBrush}"
+                                                               TextWrapping="Wrap" />
+                                                </Border>
+                                                <!-- Evidence chips FIRST -->
+                                                <ItemsControl x:Name="InspectorEvidenceList" Margin="0,0,0,5">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Border Background="{Binding ChipBackground}"
+                                                                    BorderBrush="{Binding ChipBorder}"
+                                                                    BorderThickness="1"
+                                                                    CornerRadius="{StaticResource ChipCorner}"
+                                                                    Padding="8,2"
+                                                                    Margin="0,0,0,3">
+                                                                <Grid>
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="Auto" />
+                                                                        <ColumnDefinition Width="*" />
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <TextBlock Grid.Column="0"
+                                                                               Text="{Binding ChipText}"
+                                                                               FontFamily="Consolas"
+                                                                               FontSize="{DynamicResource CaptionSize}"
+                                                                               FontWeight="SemiBold"
+                                                                               Foreground="{Binding ChipForeground}"
+                                                                               Padding="2,0"
+                                                                               Margin="0,0,8,0"
+                                                                               VerticalAlignment="Top" />
+                                                                    <TextBlock Grid.Column="1"
+                                                                               Text="{Binding Message}"
+                                                                               FontSize="{DynamicResource CaptionSize}"
+                                                                               Foreground="{StaticResource TextBrush}"
+                                                                               TextWrapping="Wrap" />
+                                                                </Grid>
+                                                            </Border>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+
+                                                <!-- Full-width 1-line selectable SHA-256 + subtle VirusTotal disclosure cue -->
+                                                <Border Background="{StaticResource PanelAltBrush}"
+                                                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="{StaticResource ChipCorner}"
+                                                        Padding="8,3"
+                                                        Margin="0,0,0,5">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="70" />
+                                                            <ColumnDefinition Width="*" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Grid.Column="0" Text="SHA-256" Style="{StaticResource CaptionText}" VerticalAlignment="Center" />
+                                                        <TextBox x:Name="InspectorSha256Box"
+                                                                 Grid.Column="1"
+                                                                 Style="{StaticResource SelectableFieldTextBox}"
+                                                                 FontFamily="Consolas"
+                                                                 FontSize="{DynamicResource CaptionSize}" />
+                                                    </Grid>
+                                                </Border>
+
+                                                <!-- Compact 1-line structured selectable metadata (2 cols in compact bottom pane, 1 col in wide side pane) -->
+                                                <ItemsControl x:Name="InspectorFieldsList">
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate>
+                                                            <UniformGrid Columns="{Binding InspectorFieldColumns, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                                        </ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Grid Margin="0,2,12,2">
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="78" />
+                                                                    <ColumnDefinition Width="*" />
+                                                                </Grid.ColumnDefinitions>
+                                                                <TextBlock Grid.Column="0"
+                                                                           Text="{Binding Label}"
+                                                                           Style="{StaticResource CaptionText}"
+                                                                           TextTrimming="CharacterEllipsis"
+                                                                           VerticalAlignment="Top" />
+                                                                <TextBox Grid.Column="1"
+                                                                         Text="{Binding Value, Mode=OneWay}"
+                                                                         Style="{StaticResource SelectableFieldTextBox}"
+                                                                         FontFamily="{Binding ValueFont}"
+                                                                         Foreground="{Binding ValueBrush}"
+                                                                         VerticalAlignment="Top" />
+                                                            </Grid>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </ScrollViewer>
+                                </Grid>
+                            </Border>
+                        </Grid>
+                    </Grid>
+
+                    <!-- ==================== REPORT PAGE ==================== -->
+                    <Grid x:Name="ReportPage" Visibility="Collapsed">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
@@ -81,184 +1141,220 @@
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
 
-                        <Border x:Name="DropZone" Grid.Row="0" Style="{StaticResource Panel}" BorderBrush="{StaticResource BorderStrongBrush}">
-                            <Grid>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <TextBlock x:Name="TargetHeaderText" Text="調査対象をドロップ" Style="{StaticResource PageTitle}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock x:Name="TargetPathText" Grid.Row="1" Text="ファイルまたはフォルダーを選択してください" Style="{StaticResource CaptionText}" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" />
-                                <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,16,0,0">
-                                    <Button x:Name="SelectFileButton" Content="ファイルを選ぶ" Style="{StaticResource GhostButton}" Click="SelectFile_Click" />
-                                    <Button x:Name="SelectFolderButton" Content="フォルダーを選ぶ" Style="{StaticResource GhostButton}" Margin="8,0,0,0" Click="SelectFolder_Click" />
-                                    <Button x:Name="InspectButton" Content="調査開始" Style="{StaticResource ActionButton}" Margin="8,0,0,0" IsEnabled="False" Click="Inspect_Click" />
-                                    <Button x:Name="CancelButton" Content="停止" Style="{StaticResource GhostButton}" Margin="8,0,0,0" Visibility="Collapsed" Click="Cancel_Click" />
-                                </StackPanel>
-                            </Grid>
-                        </Border>
-
-                        <Grid Grid.Row="1" Margin="0,16,0,0">
+                        <Grid Grid.Row="0" Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="1.8*" />
                                 <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <Border Grid.Column="0" Style="{StaticResource MetricBorder}">
-                                <StackPanel><TextBlock x:Name="RiskLabel" Text="RISK" Style="{StaticResource CaptionText}"/><Viewbox Style="{StaticResource MetricValueBox}"><TextBlock x:Name="RiskValue" Text="—" Style="{StaticResource PageTitle}"/></Viewbox></StackPanel>
-                            </Border>
-                            <Border Grid.Column="1" Style="{StaticResource MetricBorder}">
-                                <StackPanel><TextBlock x:Name="FilesLabel" Text="FILES" Style="{StaticResource CaptionText}"/><Viewbox Style="{StaticResource MetricValueBox}"><TextBlock x:Name="FilesValue" Text="—" Style="{StaticResource PageTitle}"/></Viewbox></StackPanel>
-                            </Border>
-                            <Border Grid.Column="2" Style="{StaticResource MetricBorder}">
-                                <StackPanel><TextBlock x:Name="ActiveLabel" Text="ACTIVE" Style="{StaticResource CaptionText}"/><Viewbox Style="{StaticResource MetricValueBox}"><TextBlock x:Name="ActiveValue" Text="—" Style="{StaticResource PageTitle}"/></Viewbox></StackPanel>
-                            </Border>
-                            <Border Grid.Column="3" Style="{StaticResource MetricBorder}">
-                                <StackPanel><TextBlock x:Name="SignedLabel" Text="SIGNED" Style="{StaticResource CaptionText}"/><Viewbox Style="{StaticResource MetricValueBox}"><TextBlock x:Name="SignedValue" Text="—" Style="{StaticResource PageTitle}"/></Viewbox></StackPanel>
-                            </Border>
-                            <Border Grid.Column="4" Style="{StaticResource MetricBorder}" Margin="0">
-                                <StackPanel><TextBlock x:Name="TimeLabel" Text="TIME" Style="{StaticResource CaptionText}"/><Viewbox Style="{StaticResource MetricValueBox}"><TextBlock x:Name="TimeValue" Text="—" Style="{StaticResource PageTitle}"/></Viewbox></StackPanel>
-                            </Border>
+                            <TextBlock x:Name="ReportTitleText"
+                                       Grid.Column="0"
+                                       Text="調査レポート（環境パス除外済み）"
+                                       Style="{StaticResource PageTitle}"
+                                       TextTrimming="CharacterEllipsis"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,12,0" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="CopyReportButton" Content="コピー" Style="{StaticResource ToolbarGhostButton}" IsEnabled="False" Click="CopyReport_Click" />
+                                <Button x:Name="SaveMarkdownButton" Content="Markdown を保存" Style="{StaticResource ToolbarPrimaryButton}" IsEnabled="False" Margin="6,0,0,0" Click="SaveMarkdown_Click" />
+                                <Button x:Name="SaveJsonButton" Content="JSON を保存" Style="{StaticResource ToolbarGhostButton}" IsEnabled="False" Margin="6,0,0,0" Click="SaveJson_Click" />
+                            </StackPanel>
                         </Grid>
 
-                        <Grid Grid.Row="2" Margin="0,16,0,0">
-                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                            <ProgressBar x:Name="ScanProgressBar" Height="4" Minimum="0" Maximum="100" Value="0" Foreground="{StaticResource AccentBrush}" Background="{StaticResource BorderBrush}" BorderThickness="0" />
-                            <TextBlock x:Name="ProgressText" Grid.Row="1" Text="待機中 — 対象は実行しません" Style="{StaticResource CaptionText}" Margin="0,8,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
-                        </Grid>
+                        <Border Grid.Row="1" Style="{StaticResource Panel}" Padding="8,6" Margin="0,0,0,8">
+                            <DockPanel>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <RadioButton x:Name="ReportMarkdownRadio" Content="Markdown" GroupName="ReportFormatGroup" IsChecked="True" Style="{StaticResource FilterRadio}" Click="ReportFormat_Click" />
+                                    <RadioButton x:Name="ReportJsonRadio" Content="JSON" GroupName="ReportFormatGroup" Style="{StaticResource FilterRadio}" Margin="4,0,0,0" Click="ReportFormat_Click" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <ToggleButton x:Name="ReportWrapToggle" Content="折り返し" Style="{StaticResource TogglePillButton}" Click="ReportWrap_Click" />
+                                    <ToggleButton x:Name="ReportFindToggle" Content="検索" Style="{StaticResource TogglePillButton}" Margin="6,0,0,0" Click="ReportFindToggle_Click" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
 
-                        <Border Grid.Row="3" Style="{StaticResource Panel}" Margin="0,16,0,0">
+                        <!-- In-context Report Search Bar (opened by Ctrl+F on ReportPage or Find toggle) -->
+                        <Border x:Name="ReportSearchBar"
+                                Grid.Row="2"
+                                Style="{StaticResource Panel}"
+                                Padding="8,6"
+                                Margin="0,0,0,8"
+                                Visibility="Collapsed">
                             <Grid>
-                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                                <TextBlock x:Name="ScopeTitleText" Text="調査するもの" Style="{StaticResource SectionTitle}" />
-                                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,8,0,0">
-                                    <TextBlock x:Name="ScopeBodyText" Style="{StaticResource CaptionText}" TextWrapping="Wrap" LineHeight="{DynamicResource WrappedLineHeight}"
-                                               Text="SHA-256 / Authenticode署名 / Internet Zone / 入手元ホスト / 実ファイル形式 / 拡張子偽装 / エントロピー / スクリプト能力 / ZIP内部構造&#x0a;&#x0a;実行・アップロード・パケット取得・ゲームメモリ読取は行いません。" />
-                                </ScrollViewer>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Grid Grid.Column="0">
+                                    <TextBox x:Name="ReportSearchBox"
+                                             Style="{StaticResource FilterTextBox}"
+                                             TextChanged="ReportSearchBox_TextChanged"
+                                             KeyDown="ReportSearchBox_KeyDown" />
+                                    <TextBlock x:Name="ReportSearchHintText"
+                                               Text="レポート内を検索"
+                                               Style="{StaticResource CaptionText}"
+                                               VerticalAlignment="Center"
+                                               Margin="10,0,8,0"
+                                               IsHitTestVisible="False" />
+                                </Grid>
+                                <TextBlock x:Name="ReportSearchCountText"
+                                           Grid.Column="1"
+                                           Text="0 / 0"
+                                           Style="{StaticResource MonoCaption}"
+                                           VerticalAlignment="Center"
+                                           Margin="10,0,8,0" />
+                                <Button x:Name="ReportFindPrevButton" Grid.Column="2" Content="↑" Width="28" Height="28" Padding="0" Style="{StaticResource ToolbarGhostButton}" Click="ReportFindPrev_Click" />
+                                <Button x:Name="ReportFindNextButton" Grid.Column="3" Content="↓" Width="28" Height="28" Padding="0" Margin="4,0,0,0" Style="{StaticResource ToolbarGhostButton}" Click="ReportFindNext_Click" />
+                                <Button x:Name="ReportFindCloseButton" Grid.Column="4" Content="×" Width="28" Height="28" Padding="0" Margin="4,0,0,0" Style="{StaticResource ToolbarGhostButton}" Click="ReportFindClose_Click" />
                             </Grid>
                         </Border>
+
+                        <TextBox x:Name="ReportPreviewText"
+                                 Grid.Row="3"
+                                 IsReadOnly="True"
+                                 AcceptsReturn="True"
+                                 TextWrapping="NoWrap"
+                                 VerticalScrollBarVisibility="Auto"
+                                 HorizontalScrollBarVisibility="Auto"
+                                 Style="{StaticResource FilterTextBox}"
+                                 Background="{StaticResource PanelBrush}"
+                                 BorderBrush="{StaticResource BorderBrush}"
+                                 VerticalContentAlignment="Stretch"
+                                 Padding="12"
+                                 FontFamily="Consolas"
+                                 Text="調査完了後にレポートが表示されます。" />
                     </Grid>
-
-                    <Border Grid.Column="1" Style="{StaticResource Panel}">
-                        <Grid>
-                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                            <DockPanel>
-                                <TextBlock x:Name="FindingsTitleText" Text="主な所見" Style="{StaticResource SectionTitle}" />
-                                <TextBlock x:Name="AssessmentText" Text="NO TARGET" Foreground="{StaticResource MutedBrush}" FontSize="{DynamicResource BodySize}" FontWeight="SemiBold" HorizontalAlignment="Right" />
-                            </DockPanel>
-                            <Border Grid.Row="1" Background="{StaticResource PanelAltBrush}" CornerRadius="{StaticResource Corner}" Padding="12" Margin="0,12">
-                                <TextBlock x:Name="VerdictText" Text="対象を選択すると、根拠とともに評価します。" TextWrapping="Wrap" LineHeight="{DynamicResource WrappedLineHeight}" />
-                            </Border>
-                            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
-                                <StackPanel x:Name="FindingsPanel" />
-                            </ScrollViewer>
-                        </Grid>
-                    </Border>
                 </Grid>
 
-                <Grid x:Name="FilesPage" Visibility="Collapsed">
-                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="184"/></Grid.RowDefinitions>
-                    <Border Grid.Row="0" Style="{StaticResource Panel}" Padding="8" Margin="0,0,0,12">
-                        <Grid>
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="260"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <Grid>
-                                <TextBox x:Name="FileSearchBox" Style="{StaticResource FilterTextBox}" TextChanged="FileSearchBox_TextChanged"
-                                         AutomationProperties.Name="File search" ToolTip="Search file name, type, signature, signer, or finding" />
-                                <TextBlock x:Name="FileSearchHintText" Text="ファイル名・種類・署名を検索" Style="{StaticResource CaptionText}"
-                                           VerticalAlignment="Center" Margin="11,0,0,0" IsHitTestVisible="False" />
-                            </Grid>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="12,0,0,0">
-                                <Button x:Name="AllFilterButton" Content="すべて" CommandParameter="ALL" Tag="active" Style="{StaticResource FilterButton}" Click="FileFilter_Click" />
-                                <Button x:Name="HighFilterButton" Content="高" CommandParameter="HIGH" Style="{StaticResource FilterButton}" Margin="4,0,0,0" Click="FileFilter_Click" />
-                                <Button x:Name="ReviewFilterButton" Content="確認" CommandParameter="REVIEW" Style="{StaticResource FilterButton}" Margin="4,0,0,0" Click="FileFilter_Click" />
-                                <Button x:Name="LowFilterButton" Content="低" CommandParameter="LOW" Style="{StaticResource FilterButton}" Margin="4,0,0,0" Click="FileFilter_Click" />
-                                <Button x:Name="ClearFilterButton" Content="所見なし" CommandParameter="CLEAR" Style="{StaticResource FilterButton}" Margin="4,0,0,0" Click="FileFilter_Click" />
-                            </StackPanel>
-                            <Button x:Name="ClearSearchButton" Grid.Column="2" Content="×" Width="32" Height="32" HorizontalAlignment="Left" Margin="8,0,0,0"
-                                    Style="{StaticResource GhostButton}" Padding="0" AutomationProperties.Name="Clear search" ToolTip="Clear search" Click="ClearSearch_Click" />
-                            <TextBlock x:Name="FileFilterCountText" Grid.Column="3" Text="0 / 0" Style="{StaticResource CaptionText}" FontFamily="Consolas" VerticalAlignment="Center" Margin="12,0,4,0" />
-                        </Grid>
-                    </Border>
-                    <DataGrid x:Name="FileGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False"
-                              Background="{StaticResource PanelBrush}" Foreground="{StaticResource TextBrush}" BorderBrush="{StaticResource BorderBrush}"
-                              HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{StaticResource BorderBrush}"
-                              RowBackground="{StaticResource PanelBrush}" MinRowHeight="24" SelectionMode="Single"
-                              FontSize="{DynamicResource CaptionSize}" SelectionChanged="FileGrid_SelectionChanged">
-                        <DataGrid.Resources>
-                            <Style TargetType="DataGridColumnHeader">
-                                <Setter Property="Background" Value="{StaticResource PanelAltBrush}"/><Setter Property="Foreground" Value="{StaticResource MutedBrush}"/>
-                                <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}"/><Setter Property="BorderThickness" Value="0,0,0,1"/><Setter Property="Padding" Value="8"/>
-                            </Style>
-                            <!-- 6 and the 2 that a text column adds itself: in line with the header's 8. -->
-                            <Style TargetType="DataGridCell">
-                                <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRingInside}"/>
-                                <Setter Property="Template">
-                                    <Setter.Value>
-                                        <ControlTemplate TargetType="DataGridCell">
-                                            <Border Background="{TemplateBinding Background}" Padding="6,2"><ContentPresenter VerticalAlignment="Center" /></Border>
-                                        </ControlTemplate>
-                                    </Setter.Value>
-                                </Setter>
-                                <Style.Triggers>
-                                    <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="{StaticResource SelectedBrush}"/><Setter Property="Foreground" Value="{StaticResource TextBrush}"/></Trigger>
-                                </Style.Triggers>
-                            </Style>
-                        </DataGrid.Resources>
-                        <DataGrid.Columns>
-                            <DataGridTextColumn Header="RISK" Binding="{Binding RiskDisplay}" Width="78" />
-                            <DataGridTextColumn Header="FILE" Binding="{Binding RelativePath}" Width="*">
-                                <DataGridTextColumn.ElementStyle>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Margin" Value="2,0"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/>
-                                    </Style>
-                                </DataGridTextColumn.ElementStyle>
-                            </DataGridTextColumn>
-                            <DataGridTextColumn Header="SIZE" Binding="{Binding SizeText}" Width="90" />
-                            <DataGridTextColumn Header="TYPE" Binding="{Binding FileType}" Width="130" />
-                            <DataGridTextColumn Header="SIGNATURE" Binding="{Binding SignatureStatus}" Width="105" />
-                            <DataGridTextColumn Header="SHA-256" Binding="{Binding Sha256Short}" Width="145" />
-                        </DataGrid.Columns>
-                    </DataGrid>
-                    <Border Grid.Row="2" Style="{StaticResource Panel}" Margin="0,12,0,0">
-                        <Grid>
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <ScrollViewer VerticalScrollBarVisibility="Auto">
-                                <TextBlock x:Name="FileDetailText" Text="ファイルを選択すると詳細を表示します。" FontFamily="Consolas" FontSize="{DynamicResource CaptionSize}" TextWrapping="Wrap" LineHeight="{DynamicResource WrappedLineHeight}" />
-                            </ScrollViewer>
-                            <StackPanel Grid.Column="1" Margin="16,0,0,0">
-                                <Button x:Name="CopyHashButton" Content="SHA-256をコピー" Style="{StaticResource GhostButton}" IsEnabled="False" Click="CopyHash_Click" />
-                                <Button x:Name="CopyLookupUrlButton" Content="照会URLをコピー" Style="{StaticResource GhostButton}" IsEnabled="False" Click="CopyLookupUrl_Click" Margin="0,8,0,0" />
-                            </StackPanel>
-                        </Grid>
-                    </Border>
-                </Grid>
+                <!-- Row 3: Dismissible Full-Width Disclosure / Warning Banner (visible on ALL pages, never truncated!) -->
+                <Border x:Name="ImportantNoticeBanner"
+                        Grid.Row="3"
+                        Background="{StaticResource WarnTintBrush}"
+                        BorderBrush="{StaticResource BorderBrush}"
+                        BorderThickness="0,1,0,0"
+                        Padding="14,7"
+                        Visibility="Collapsed">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="ImportantNoticeText"
+                                   Grid.Column="0"
+                                   FontSize="{DynamicResource CaptionSize}"
+                                   Foreground="{StaticResource TextBrush}"
+                                   TextWrapping="Wrap"
+                                   LineHeight="{DynamicResource WrappedLineHeight}"
+                                   VerticalAlignment="Center"
+                                   AutomationProperties.LiveSetting="Assertive" />
+                        <Button x:Name="DismissNoticeButton"
+                                Grid.Column="1"
+                                Content="×"
+                                Width="26" Height="26" MinHeight="26"
+                                Padding="0"
+                                Margin="10,0,0,0"
+                                VerticalAlignment="Center"
+                                Style="{StaticResource GhostButton}"
+                                Click="DismissNotice_Click" />
+                    </Grid>
+                </Border>
 
-                <Grid x:Name="ReportPage" Visibility="Collapsed">
-                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                    <DockPanel Margin="0,0,0,12">
-                        <TextBlock x:Name="ReportTitleText" Text="匿名化された調査レポート" Style="{StaticResource PageTitle}" VerticalAlignment="Center" />
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                            <Button x:Name="CopyReportButton" Content="コピー" Style="{StaticResource GhostButton}" IsEnabled="False" Click="CopyReport_Click" />
-                            <Button x:Name="SaveMarkdownButton" Content="Markdown保存" Style="{StaticResource ActionButton}" IsEnabled="False" Margin="8,0,0,0" Click="SaveMarkdown_Click" />
-                            <Button x:Name="SaveJsonButton" Content="JSON保存" Style="{StaticResource GhostButton}" IsEnabled="False" Margin="8,0,0,0" Click="SaveJson_Click" />
+                <!-- Row 4: Expandable Security Posture & Scope Drawer (accessible on ANY page after scan too) -->
+                <Border x:Name="PostureDrawer"
+                        Grid.Row="4"
+                        Background="{StaticResource PanelBrush}"
+                        BorderBrush="{StaticResource BorderBrush}"
+                        BorderThickness="0,1,0,0"
+                        Padding="16,10"
+                        Visibility="Collapsed">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="16" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock x:Name="DrawerPostureTitleText" Text="セキュリティ基準（SECURITY-BASELINE-2）" Style="{StaticResource SectionTitle}" />
+                            <TextBlock x:Name="DrawerPostureBodyText" Style="{StaticResource CaptionText}" TextWrapping="Wrap" LineHeight="{DynamicResource WrappedLineHeight}" Margin="0,4,0,0" />
                         </StackPanel>
-                    </DockPanel>
-                    <TextBox x:Name="ReportPreviewText" Grid.Row="1" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
-                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Style="{StaticResource FilterTextBox}"
-                             Background="{StaticResource PanelBrush}" VerticalContentAlignment="Stretch" Padding="12" FontFamily="Consolas"
-                             Text="調査完了後にレポートが表示されます。" />
-                </Grid>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock x:Name="DrawerScopeTitleText" Text="調査するもの・しないこと" Style="{StaticResource SectionTitle}" />
+                            <TextBlock x:Name="DrawerScopeBodyText" Style="{StaticResource CaptionText}" TextWrapping="Wrap" LineHeight="{DynamicResource WrappedLineHeight}" Margin="0,4,0,0" />
+                        </StackPanel>
+                        <Button x:Name="ClosePostureDrawerButton"
+                                Grid.Column="3"
+                                Content="×"
+                                Width="28" Height="28" MinHeight="28"
+                                Padding="0"
+                                Margin="12,0,0,0"
+                                VerticalAlignment="Top"
+                                Style="{StaticResource GhostButton}"
+                                Click="ClosePostureDrawer_Click" />
+                    </Grid>
+                </Border>
+
+                <!-- Row 5: 32px Global Status & Security Posture Bar (visible on ALL pages) -->
+                <Border Grid.Row="5"
+                        Background="{StaticResource ChromeBrush}"
+                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                        BorderThickness="0,1,0,0">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="StatusNotificationText"
+                                   Grid.Column="0"
+                                   Text="待機中 — 対象は実行しません"
+                                   Style="{StaticResource CaptionText}"
+                                   VerticalAlignment="Center"
+                                   Margin="14,0,12,0"
+                                   TextTrimming="CharacterEllipsis"
+                                   AutomationProperties.LiveSetting="Polite"
+                                   ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                        <Button x:Name="PostureToggleButton"
+                                Grid.Column="1"
+                                Content="完全オフライン · 防御 16/16 +3 · v0.15.0 ▴"
+                                Style="{StaticResource ChromeUtilityButton}"
+                                Margin="0,0,8,0"
+                                Click="PostureToggle_Click" />
+                    </Grid>
+                </Border>
             </Grid>
 
-            <Grid Grid.Row="3" Background="{StaticResource ChromeBrush}">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <TextBlock x:Name="PrivacyFooterText" Text="LOCAL ONLY • NO EXECUTION • NO UPLOAD" Style="{StaticResource CaptionText}" VerticalAlignment="Center" Margin="16,0,0,0" />
-                <TextBlock x:Name="ShortcutFooterText" Grid.Column="1" Text="CTRL+O FILE • CTRL+F FIND • F5 INSPECT" Style="{StaticResource CaptionText}" VerticalAlignment="Center" HorizontalAlignment="Center" />
-                <TextBlock x:Name="VersionText" Grid.Column="2" Text="v0.1 • STATIC OBSERVATION" Style="{StaticResource CaptionText}" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,16,0" />
-            </Grid>
+            <!-- Quiet Drag-and-Drop Overlay (shown on DragEnter when not busy) -->
+            <Border x:Name="DropOverlay"
+                    Background="{StaticResource ScrimBrush}"
+                    BorderBrush="{StaticResource AccentBrush}"
+                    BorderThickness="2"
+                    CornerRadius="{StaticResource Corner}"
+                    Margin="12"
+                    Visibility="Collapsed"
+                    IsHitTestVisible="False">
+                <Border Background="{StaticResource PanelBrush}"
+                        BorderBrush="{StaticResource BorderStrongBrush}"
+                        BorderThickness="1"
+                        CornerRadius="{StaticResource Corner}"
+                        Padding="28,20"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center">
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <TextBlock x:Name="DropOverlayTitleText"
+                                   Text="離すと対象を切り替えます"
+                                   Style="{StaticResource PageTitle}"
+                                   HorizontalAlignment="Center" />
+                        <TextBlock x:Name="DropOverlaySubText"
+                                   Text="対象ファイルは実行・変更・外部送信されません。"
+                                   Style="{StaticResource CaptionText}"
+                                   HorizontalAlignment="Center"
+                                   Margin="0,6,0,0" />
+                    </StackPanel>
+                </Border>
+            </Border>
         </Grid>
     </Border>
 </Window>

@@ -1,41 +1,196 @@
+using System.ComponentModel;
 using System.Globalization;
-using Microsoft.Win32;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Text;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
+using Microsoft.Win32;
 
 namespace DestinyBlackBox;
 
 public partial class MainWindow : Window
 {
+    private const double WideWorkbenchBreakpoint = 1200.0;
+    public static readonly DependencyProperty InspectorFieldColumnsProperty = DependencyProperty.Register(
+        nameof(InspectorFieldColumns),
+        typeof(int),
+        typeof(MainWindow),
+        new PropertyMetadata(2));
+
+    public int InspectorFieldColumns
+    {
+        get => (int)GetValue(InspectorFieldColumnsProperty);
+        set => SetValue(InspectorFieldColumnsProperty, value);
+    }
+    private static readonly FontFamily UiFont = new("Segoe UI Variable Text, Segoe UI, Yu Gothic UI");
+    private static readonly FontFamily MonoFont = new("Consolas");
+    private static readonly Geometry FileIconGeometry = Geometry.Parse("M3,1 L10,1 L13,4 L13,15 L3,15 Z M9.5,2.2 L9.5,4.8 L12.1,4.8");
+    private static readonly Geometry FolderIconGeometry = Geometry.Parse("M2,3 L7,3 L8.5,5 L14,5 L14,13 L2,13 Z");
+    private static readonly Geometry MaximizeIconGeometry = Geometry.Parse("M0.5,0.5 L9.5,0.5 L9.5,9.5 L0.5,9.5 Z");
+    private static readonly Geometry RestoreIconGeometry = Geometry.Parse("M0.5,2.5 L7.5,2.5 L7.5,9.5 L0.5,9.5 Z M2.5,2.5 L2.5,0.5 L9.5,0.5 L9.5,7.5 L7.5,7.5");
+    private static readonly (string Key, int StepDelta)[] TextSizeKeys =
+    [
+        ("CaptionSize", 1),
+        ("BodySize", 1),
+        ("TitleSize", 2),
+        ("WrappedLineHeight", 2)
+    ];
+
     private readonly FileInspector _inspector = new();
-    private string? _selectedPath;
+    private readonly UiSessionState _state = new();
     private ScanResult? _result;
+    private FileAnalysis? _spotlightFile;
     private CancellationTokenSource? _scanCancellation;
     private List<FileAnalysis> _fileRows = [];
-    private string _fileRiskFilter = "ALL";
-    private bool _isBusy;
-    private string _language;
-    private TextSize _textSize;
+    private List<int> _reportMatches = [];
+    private int _reportMatchIndex = -1;
+    private bool _isWideMode;
+    private bool _hasResponsiveApplied;
+    private string? _lastStatusBrushKey;
+    private bool _showingLookupDisclosure;
+    private string? _overrideTargetLeaf;
+    private bool _overrideTargetIsDirectory;
 
-    private bool IsJapanese => _language == "ja";
+    private bool IsJapanese => _state.IsJapanese;
 
     public MainWindow()
     {
         InitializeComponent();
-        (_language, _textSize) = SettingsStore.Load();
+        (string language, TextSize textSize) = SettingsStore.Load();
+        _state.Initialize(language, textSize);
+        SystemParameters.StaticPropertyChanged += SystemParameters_StaticPropertyChanged;
+        ApplyHighContrastCue();
         ApplyTextSize();
         ApplyLanguage();
-        ShowPage(OverviewPage, OverviewNav);
+        ApplyFileFilter();
+        ShowPage(UiPage.Overview);
+        UpdateResponsiveLayout(Width);
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        IntPtr hwnd = new WindowInteropHelper(this).Handle;
+        _ = WindowChromeHelper.TryApplyDarkFrame(hwnd);
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        SystemParameters.StaticPropertyChanged -= SystemParameters_StaticPropertyChanged;
+        _scanCancellation?.Cancel();
+        _scanCancellation?.Dispose();
+        _scanCancellation = null;
+        base.OnClosed(e);
+    }
+
+    private void SystemParameters_StaticPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SystemParameters.HighContrast))
+        {
+            Dispatcher.Invoke(ApplyHighContrastCue);
+        }
+    }
+
+    private void ApplyHighContrastCue()
+    {
+        if (WindowChromeBorder is null) return;
+        WindowChromeBorder.BorderThickness = SystemParameters.HighContrast ? new Thickness(2) : new Thickness(1);
+        WindowChromeBorder.BorderBrush = GetBrush(SystemParameters.HighContrast ? "AccentBrush" : "BorderSubtleBrush");
+    }
+
+    private void Window_SizeChanged(object sender, SizeChangedEventArgs e) =>
+        UpdateResponsiveLayout(e.NewSize.Width);
+
+    private void Window_StateChanged(object? sender, EventArgs e)
+    {
+        bool maximized = WindowState == WindowState.Maximized;
+        // Compensate for WindowChrome maximize overscan so edges stay inside the work area.
+        WindowChromeBorder.Padding = maximized ? new Thickness(7) : new Thickness(0);
+        MaximizeIconPath.Data = maximized ? RestoreIconGeometry : MaximizeIconGeometry;
+        UpdateWindowControlAutomationNames();
+    }
+
+    private void UpdateResponsiveLayout(double width)
+    {
+        bool wide = width >= WideWorkbenchBreakpoint;
+        if (_hasResponsiveApplied && wide == _isWideMode) return;
+        _hasResponsiveApplied = true;
+        _isWideMode = wide;
+
+        if (wide)
+        {
+            OverviewLeftCol.Width = new GridLength(1.2, GridUnitType.Star);
+            OverviewGapCol.Width = new GridLength(16);
+            OverviewRightCol.Width = new GridLength(0.8, GridUnitType.Star);
+            OverviewWideWorkbench.Visibility = Visibility.Visible;
+            CompactCompletenessSection.Visibility = Visibility.Collapsed;
+            CompactSingleFileBar.Visibility = Visibility.Collapsed;
+
+            FilesRow0.Height = new GridLength(1, GridUnitType.Star);
+            FilesRow0.MinHeight = 0;
+            FilesRowSplitter.Height = new GridLength(0);
+            FilesRow2.Height = new GridLength(0);
+            FilesRow2.MinHeight = 0;
+
+            FilesCol0.Width = new GridLength(1.26, GridUnitType.Star);
+            FilesCol0.MinWidth = 460;
+            FilesColSplitter.Width = new GridLength(10);
+            FilesCol2.Width = new GridLength(0.74, GridUnitType.Star);
+            FilesCol2.MinWidth = 360;
+
+            Grid.SetRow(FilesSplitter, 0);
+            Grid.SetColumn(FilesSplitter, 1);
+            FilesSplitter.ResizeDirection = GridResizeDirection.Columns;
+
+            Grid.SetRow(FileInspectorPanel, 0);
+            Grid.SetColumn(FileInspectorPanel, 2);
+
+            Sha256Column.Visibility = Visibility.Visible;
+            InspectorFieldColumns = 1;
+        }
+        else
+        {
+            OverviewLeftCol.Width = new GridLength(1, GridUnitType.Star);
+            OverviewGapCol.Width = new GridLength(0);
+            OverviewRightCol.Width = new GridLength(0);
+            OverviewWideWorkbench.Visibility = Visibility.Collapsed;
+            CompactCompletenessSection.Visibility = Visibility.Visible;
+            CompactSingleFileBar.Visibility = _result is not null && _result.Files.Count == 1
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+
+            FilesCol0.Width = new GridLength(1, GridUnitType.Star);
+            FilesCol0.MinWidth = 0;
+            FilesColSplitter.Width = new GridLength(0);
+            FilesCol2.Width = new GridLength(0);
+            FilesCol2.MinWidth = 0;
+
+            FilesRow0.Height = new GridLength(0.92, GridUnitType.Star);
+            FilesRow0.MinHeight = 135;
+            FilesRowSplitter.Height = new GridLength(8);
+            FilesRow2.Height = new GridLength(1.08, GridUnitType.Star);
+            FilesRow2.MinHeight = 185;
+
+            Grid.SetRow(FilesSplitter, 1);
+            Grid.SetColumn(FilesSplitter, 0);
+            FilesSplitter.ResizeDirection = GridResizeDirection.Rows;
+
+            Grid.SetRow(FileInspectorPanel, 2);
+            Grid.SetColumn(FileInspectorPanel, 0);
+
+            Sha256Column.Visibility = Visibility.Collapsed;
+            InspectorFieldColumns = 2;
+        }
     }
 
     private void SelectFile_Click(object sender, RoutedEventArgs e)
     {
+        if (_state.IsBusy) return;
         var dialog = new OpenFileDialog
         {
             Title = IsJapanese ? "調査するファイルを選択" : "Select a file to inspect",
@@ -51,6 +206,7 @@ public partial class MainWindow : Window
 
     private void SelectFolder_Click(object sender, RoutedEventArgs e)
     {
+        if (_state.IsBusy) return;
         var dialog = new OpenFolderDialog
         {
             Title = IsJapanese ? "調査するフォルダーを選択" : "Select a folder to inspect",
@@ -64,165 +220,1671 @@ public partial class MainWindow : Window
 
     private void SelectTarget(string path)
     {
+        if (!_state.CanAcceptDrop) return;
+        _overrideTargetLeaf = null;
+        _overrideTargetIsDirectory = false;
+        DismissImportantNotice();
+
         try
         {
-            _selectedPath = SecurityPolicy.ValidateTargetPath(path);
+            string validated = SecurityPolicy.ValidateTargetPath(path);
+            ResetResultForNewTarget();
+            _state.MarkReady(validated);
+            RenderPhasePresentation();
+            UpdatePrimaryButtonHierarchy();
         }
         catch
         {
-            _selectedPath = null;
             ResetResultForNewTarget();
-            InspectButton.IsEnabled = false;
-            AssessmentText.Text = "BLOCKED";
-            AssessmentText.Foreground = (Brush)FindResource("WarnBrush");
-            TargetHeaderText.Text = IsJapanese ? "安全なローカル対象が必要です" : "A SAFE LOCAL TARGET IS REQUIRED";
-            TargetPathText.Text = IsJapanese ? "ネットワーク、リンク、代替ストリームは選べません" : "Network, link, and alternate-stream paths are blocked";
-            TargetPathText.ToolTip = null;
-            ProgressText.Text = IsJapanese ? "安全上の理由で、この場所は調査できません。" : "This location cannot be inspected safely.";
-            return;
+            _state.MarkBlocked();
+            RenderPhasePresentation();
+            if (_state.ActivePage != UiPage.Overview)
+            {
+                ShowImportantNotice(
+                    IsJapanese
+                        ? "安全上の理由で、ネットワーク経路・リンク・代替データストリームは対象にできません。"
+                        : "For safety, network paths, links, and alternate data streams cannot be inspected.",
+                    "WarnTintBrush",
+                    "WarnBrush");
+            }
+            UpdatePrimaryButtonHierarchy();
         }
-
-        ResetResultForNewTarget();
-        TargetHeaderText.Text = File.Exists(_selectedPath)
-            ? (IsJapanese ? "ファイルを調査します" : "FILE READY FOR INSPECTION")
-            : (IsJapanese ? "フォルダーを調査します" : "FOLDER READY FOR INSPECTION");
-        string targetName = File.Exists(_selectedPath) ? Path.GetFileName(_selectedPath) : new DirectoryInfo(_selectedPath).Name;
-        TargetPathText.Text = SecurityPolicy.SanitizeText(targetName, 512);
-        TargetPathText.ToolTip = null;
-        InspectButton.IsEnabled = true;
-        ProgressText.Text = IsJapanese ? "準備完了 — 対象は実行しません" : "Ready — the target will not be executed";
-        AssessmentText.Text = "READY";
-        VerdictText.Text = IsJapanese
-            ? "静的な兆候を確認します。調査結果は安全性の保証ではなく、確認順序を示すものです。"
-            : "Static indicators will be inspected. The result prioritizes review; it does not guarantee safety.";
     }
 
     private void ResetResultForNewTarget()
     {
         _result = null;
+        _spotlightFile = null;
         _fileRows = [];
-        ResetFileFilters();
-        FindingsPanel.Children.Clear();
-        AssessmentText.Text = "IDLE";
-        AssessmentText.Foreground = (Brush)FindResource("MutedBrush");
-        VerdictText.Text = IsJapanese ? "現在の調査結果はありません。" : "No current inspection result.";
-        FileDetailText.Text = IsJapanese ? "ファイルを選択すると詳細を表示します。" : "Select a file to view details.";
-        ReportPreviewText.Text = IsJapanese ? "調査完了後にレポートが表示されます。" : "The report will appear after inspection.";
-        RiskValue.Text = "—";
-        FilesValue.Text = "—";
-        ActiveValue.Text = "—";
-        SignedValue.Text = "—";
-        TimeValue.Text = "—";
+        FindingsList.ItemsSource = null;
+        CompactAspectSlots.ItemsSource = null;
+        TelemetryAspectList.ItemsSource = null;
+        FilesNavCountBadge.Visibility = Visibility.Collapsed;
+        OverviewResultView.Visibility = Visibility.Collapsed;
+        OverviewIdleView.Visibility = Visibility.Visible;
+        CompactSingleFileBar.Visibility = Visibility.Collapsed;
+        ScanProgressBar.IsIndeterminate = false;
         ScanProgressBar.Value = 0;
-        CopyHashButton.IsEnabled = false;
-        CopyLookupUrlButton.IsEnabled = false;
-        CopyReportButton.IsEnabled = false;
-        SaveMarkdownButton.IsEnabled = false;
-        SaveJsonButton.IsEnabled = false;
+        ScanProgressBar.Visibility = Visibility.Hidden;
+
+        ResetFileFilters();
+        ClearInspector();
+        ClearReportPreview();
     }
 
     private async void Inspect_Click(object sender, RoutedEventArgs e)
     {
-        if (_selectedPath is null || (!File.Exists(_selectedPath) && !Directory.Exists(_selectedPath)))
+        string? targetPath = _state.SelectedTargetPath;
+        if (_state.IsBusy || targetPath is null || (!File.Exists(targetPath) && !Directory.Exists(targetPath)))
         {
-            ProgressText.Text = IsJapanese ? "対象が見つかりません。選び直してください。" : "The target no longer exists. Select it again.";
+            SetStatusNotification(
+                IsJapanese ? "対象が見つかりません。選び直してください。" : "The target no longer exists. Select it again.",
+                "WarnBrush");
             return;
         }
 
+        DismissImportantNotice();
         ResetResultForNewTarget();
+        _state.BeginScan();
         _scanCancellation?.Dispose();
         _scanCancellation = new CancellationTokenSource();
-        SetBusy(true);
+        UpdateBusyControls();
+        ScanProgressBar.IsIndeterminate = SystemParameters.ClientAreaAnimation;
         ScanProgressBar.Value = 0;
-        AssessmentText.Text = "SCANNING";
-        VerdictText.Text = IsJapanese ? "実行せずに読み取り調査中です。少しだけお待ちください。" : "Reading the target without executing it. Please wait.";
-        FindingsPanel.Children.Clear();
+        ScanProgressBar.Visibility = Visibility.Visible;
+        RenderPhasePresentation();
 
         var progress = new Progress<ScanProgress>(value =>
         {
-            double percent = value.Total == 0 ? 0 : value.Completed / (double)value.Total * 100d;
-            ScanProgressBar.Value = percent;
-            ProgressText.Text = value.Total == 0
-                ? (IsJapanese ? "対象を整理しています…" : "Enumerating the target…")
-                : $"{value.Completed}/{value.Total}  {SecurityPolicy.SanitizeText(value.CurrentFile, 256)}";
+            if (value.Total == 0)
+            {
+                ScanProgressBar.IsIndeterminate = SystemParameters.ClientAreaAnimation;
+                SetStatusNotification(
+                    IsJapanese ? "対象を整理しています…" : "Enumerating the target…",
+                    "TextBrush");
+            }
+            else
+            {
+                ScanProgressBar.IsIndeterminate = false;
+                ScanProgressBar.Value = value.Completed / (double)value.Total * 100d;
+                string safeFile = SecurityPolicy.SanitizeText(value.CurrentFile, 256);
+                SetStatusNotification(
+                    $"{value.Completed.ToString(CultureInfo.InvariantCulture)}/{value.Total.ToString(CultureInfo.InvariantCulture)}  {safeFile}",
+                    "TextBrush");
+            }
         });
 
         try
         {
-            _result = await _inspector.ScanAsync(_selectedPath, progress, _scanCancellation.Token);
-            ShowResult(_result);
+            _result = await _inspector.ScanAsync(targetPath, progress, _scanCancellation.Token);
+            _state.MarkCompleted();
+            ShowResult(_result, resetFilters: true);
         }
         catch (OperationCanceledException)
         {
-            ProgressText.Text = IsJapanese ? "調査を停止しました。変更は行っていません。" : "Inspection cancelled. No changes were made.";
-            AssessmentText.Text = "CANCELLED";
-            VerdictText.Text = IsJapanese ? "途中結果は保存していません。" : "Partial results were not retained.";
+            _result = null;
+            _state.MarkCancelled();
+            ScanProgressBar.IsIndeterminate = false;
+            ScanProgressBar.Value = 0;
+            ScanProgressBar.Visibility = Visibility.Hidden;
+            RenderPhasePresentation();
         }
         catch (Exception)
         {
-            ProgressText.Text = IsJapanese ? "調査を完了できませんでした。" : "Inspection could not be completed.";
-            AssessmentText.Text = "ERROR";
-            AssessmentText.Foreground = (Brush)FindResource("DangerBrush");
-            VerdictText.Text = IsJapanese ? "入力を変更せず停止しました。対象と保存先を確認してください。" : "Inspection stopped without modifying the input. Check the target and destination.";
+            _result = null;
+            _state.MarkError();
+            ScanProgressBar.IsIndeterminate = false;
+            ScanProgressBar.Value = 0;
+            ScanProgressBar.Visibility = Visibility.Hidden;
+            RenderPhasePresentation();
+            if (_state.ActivePage != UiPage.Overview)
+            {
+                ShowImportantNotice(
+                    IsJapanese
+                        ? "調査を完了できませんでした。対象は変更せず停止しました。対象の状態を確認してやり直してください。"
+                        : "Inspection could not be completed. Stopped without modifying the target; verify the target and try again.",
+                    "DangerTintBrush",
+                    "DangerBrush");
+            }
         }
         finally
         {
-            SetBusy(false);
+            UpdateBusyControls();
+            UpdatePrimaryButtonHierarchy();
         }
     }
 
-    private void Cancel_Click(object sender, RoutedEventArgs e) => _scanCancellation?.Cancel();
-
-    private void SetBusy(bool busy)
+    private void Cancel_Click(object sender, RoutedEventArgs e)
     {
-        _isBusy = busy;
-        InspectButton.IsEnabled = !busy && _selectedPath is not null;
-        SelectFileButton.IsEnabled = !busy;
-        SelectFolderButton.IsEnabled = !busy;
-        CancelButton.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        if (!_state.IsBusy) return;
+        _state.RequestCancel();
+        CancelButton.IsEnabled = false;
+        CancelButton.Content = IsJapanese ? "停止中…" : "Cancelling…";
+        SetStatusNotification(
+            IsJapanese ? "調査を停止しています…" : "Cancelling inspection…",
+            "WarnBrush");
+        _scanCancellation?.Cancel();
     }
 
-    private void ShowResult(ScanResult result)
+    private void UpdateBusyControls()
     {
-        Brush assessmentBrush = result.RiskScore >= RiskBands.High
-            ? RiskBrush(result.RiskScore)
-            : result.IsPartial ? (Brush)FindResource("WarnBrush") : RiskBrush(result.RiskScore);
-        RiskValue.Text = $"{result.AssessmentCode} {result.RiskScore}";
-        RiskValue.Foreground = assessmentBrush;
-        FilesValue.Text = result.Files.Count.ToString();
-        ActiveValue.Text = result.ActiveContentCount.ToString();
-        SignedValue.Text = result.SignedCount.ToString();
-        TimeValue.Text = $"{result.Duration.TotalSeconds:F1}s";
+        bool busy = _state.IsBusy;
+        SelectFileButton.IsEnabled = !busy;
+        SelectFolderButton.IsEnabled = !busy;
+        IdleSelectFileButton.IsEnabled = !busy;
+        IdleSelectFolderButton.IsEnabled = !busy;
+        IdleSelectFileButton.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
+        IdleSelectFolderButton.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
+        IdleInspectButton.IsEnabled = !busy && _state.SelectedTargetPath is not null;
+        CancelButton.IsEnabled = _state.Phase == UiPhase.Scanning;
+        CancelButton.Content = _state.Phase == UiPhase.Cancelling
+            ? (IsJapanese ? "停止中…" : "Cancelling…")
+            : (IsJapanese ? "停止" : "Cancel");
+        CancelButton.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        InspectButton.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void UpdatePrimaryButtonHierarchy()
+    {
+        UiPrimaryAction primary = _state.GetPrimaryAction();
+        bool hasResult = _state.HasResult && _result is not null;
+        bool inOverviewPreResult = _state.ActivePage == UiPage.Overview && !hasResult && !_state.IsBusy;
+
+        // Avoid duplicate target/inspect buttons (and ensure strictly <= 1 primary button on screen).
+        ToolbarTargetActions.Visibility = inOverviewPreResult ? Visibility.Collapsed : Visibility.Visible;
+
+        InspectButton.IsEnabled = _state.CanInspect;
+        InspectButton.Content = hasResult
+            ? (IsJapanese ? "再調査" : "Re-inspect")
+            : (IsJapanese ? "調査開始" : "Inspect");
+        InspectButton.Style = (Style)FindResource(!inOverviewPreResult && primary == UiPrimaryAction.Inspect
+            ? "ToolbarPrimaryButton"
+            : "ToolbarGhostButton");
+
+        IdleSelectFileButton.Style = (Style)FindResource(primary == UiPrimaryAction.SelectFile ? "PrimaryKeyButton" : "GhostButton");
+        IdleInspectButton.Visibility = _state.Phase is UiPhase.Ready or UiPhase.Cancelled or UiPhase.Error
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        IdleInspectButton.IsEnabled = _state.CanInspect;
+        IdleInspectButton.Style = (Style)FindResource(inOverviewPreResult && primary == UiPrimaryAction.Inspect
+            ? "PrimaryKeyButton"
+            : "GhostButton");
+
+        SaveMarkdownButton.Style = (Style)FindResource(primary == UiPrimaryAction.SaveMarkdown ? "ToolbarPrimaryButton" : "ToolbarGhostButton");
+        SaveJsonButton.Style = (Style)FindResource(primary == UiPrimaryAction.SaveJson ? "ToolbarPrimaryButton" : "ToolbarGhostButton");
+    }
+
+    private void ShowResult(ScanResult result, bool resetFilters)
+    {
+        OverviewIdleView.Visibility = Visibility.Collapsed;
+        OverviewResultView.Visibility = Visibility.Visible;
+        ScanProgressBar.IsIndeterminate = false;
         ScanProgressBar.Value = 100;
-        ProgressText.Text = result.IsPartial
-            ? $"INCOMPLETE: {DescribeScope(result)} — {result.PartialReason}"
-            : (IsJapanese ? "調査完了 — ファイルは実行・変更されていません" : "Inspection complete — no file was executed or modified");
-        AssessmentText.Text = $"{result.AssessmentCode} / {result.RiskScore}";
-        AssessmentText.Foreground = assessmentBrush;
+        ScanProgressBar.Visibility = Visibility.Hidden;
+
+        UpdateTargetPresentation();
+        FilesNavCountText.Text = result.Files.Count.ToString(CultureInfo.InvariantCulture);
+        FilesNavCountBadge.Visibility = Visibility.Visible;
+
+        (string verdictGlyph, string fgKey, string bgKey) = ClassifyAssessment(result);
+        VerdictHeroBorder.Background = GetBrush(bgKey);
+        VerdictBadgeText.Text = $"{verdictGlyph} {result.AssessmentCode} {result.RiskScore.ToString(CultureInfo.InvariantCulture)}";
+        VerdictBadgeText.Foreground = GetBrush(fgKey);
         VerdictText.Text = BuildVerdict(result);
 
-        List<(FileAnalysis File, Indicator Indicator)> findings = result.Files
-            .SelectMany(file => file.Indicators.Select(indicator => (file, indicator)))
-            .OrderByDescending(item => item.indicator.Score)
-            .ThenBy(item => item.file.RelativePath, StringComparer.OrdinalIgnoreCase)
-            .Take(25)
-            .Select(item => (item.file, item.indicator))
-            .ToList();
-        PopulateFindings(findings, result.IsPartial);
+        string durationText = result.Duration.TotalSeconds.ToString("F1", CultureInfo.InvariantCulture) + "s";
+        InlineMetricsText.Text = IsJapanese
+            ? $"ファイル {result.Files.Count.ToString(CultureInfo.InvariantCulture)} · 実行要素 {result.ActiveContentCount.ToString(CultureInfo.InvariantCulture)} · 署名有効 {result.SignedCount.ToString(CultureInfo.InvariantCulture)} · {durationText}"
+            : $"{result.Files.Count.ToString(CultureInfo.InvariantCulture)} files · {result.ActiveContentCount.ToString(CultureInfo.InvariantCulture)} active · {result.SignedCount.ToString(CultureInfo.InvariantCulture)} signed · {durationText}";
 
-        _fileRows = result.Files.OrderByDescending(file => file.RiskScore).ThenBy(file => file.RelativePath, StringComparer.OrdinalIgnoreCase).ToList();
-        ResetFileFilters();
+        List<AspectTelemetryItem> aspects = BuildAspectTelemetry(result);
+        CompactAspectSlots.ItemsSource = aspects;
+        TelemetryAspectList.ItemsSource = aspects;
 
-        ReportPreviewText.Text = ReportBuilder.Build(result, _language);
+        if (result.IsPartial && !String.IsNullOrWhiteSpace(result.PartialReason))
+        {
+            CompactPartialReasonText.Text = $"{DescribeScope(result)} — {result.PartialReason}";
+            CompactPartialReasonText.Visibility = Visibility.Visible;
+        }
+        else if (result.IsPartial)
+        {
+            CompactPartialReasonText.Text = DescribeScope(result);
+            CompactPartialReasonText.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            CompactPartialReasonText.Visibility = Visibility.Collapsed;
+        }
+
+        TelemetryStatusBadge.Background = GetBrush(result.IsPartial ? "WarnTintBrush" : "GoodTintBrush");
+        TelemetryStatusText.Foreground = GetBrush(result.IsPartial ? "WarnBrush" : "GoodBrush");
+        TelemetryStatusText.Text = result.IsPartial
+            ? (IsJapanese ? "△ 未完了" : "△ Incomplete")
+            : (IsJapanese ? "✓ 完了" : "✓ Complete");
+
+        TelemetryReasonBorder.Background = GetBrush(result.IsPartial ? "WarnTintBrush" : "GoodTintBrush");
+        TelemetryReasonText.Text = result.IsPartial
+            ? (String.IsNullOrWhiteSpace(result.PartialReason)
+                ? DescribeScope(result)
+                : $"{DescribeScope(result)}\n{result.PartialReason}")
+            : (IsJapanese ? "5 つの観点すべてを上限内で確認しました。" : "All 5 inspection aspects finished within safety budgets.");
+
+        List<FindingRowItem> findings = BuildFindingRows(result, out int totalFindingCount);
+        FindingsList.ItemsSource = findings;
+        FindingsHintText.Visibility = totalFindingCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (totalFindingCount > 25)
+        {
+            FindingsCountText.Text = IsJapanese
+                ? $"上位 25 件を表示（全 {totalFindingCount.ToString(CultureInfo.InvariantCulture)} 件 — ファイル一覧で全件確認）"
+                : $"Showing top 25 of {totalFindingCount.ToString(CultureInfo.InvariantCulture)} — view all in Files";
+        }
+        else
+        {
+            FindingsCountText.Text = IsJapanese
+                ? $"{totalFindingCount.ToString(CultureInfo.InvariantCulture)} 件"
+                : $"{totalFindingCount.ToString(CultureInfo.InvariantCulture)} total";
+        }
+
+        _fileRows = UiFormatters.SortFiles(result.Files, nameof(FileAnalysis.RiskScore), descending: true);
+        PopulateSpotlightCard(result);
+        UpdateSecurityPostureDisplays();
+
+        if (!_showingLookupDisclosure)
+        {
+            if (result.IsPartial)
+            {
+                string reasonSuffix = String.IsNullOrWhiteSpace(result.PartialReason) ? String.Empty : $" — {result.PartialReason}";
+                SetStatusNotification(
+                    IsJapanese
+                        ? $"未完了: {DescribeScope(result)}{reasonSuffix}"
+                        : $"Incomplete: {DescribeScope(result)}{reasonSuffix}",
+                    "WarnBrush");
+            }
+            else
+            {
+                SetStatusNotification(
+                    IsJapanese ? "調査完了 — ファイルは実行・変更されていません" : "Inspection complete — no file was executed or modified",
+                    "TextBrush");
+            }
+        }
+
+        if (resetFilters)
+        {
+            ResetFileFilters();
+        }
+        else
+        {
+            ApplyFileFilter();
+        }
+
+        UpdateReportPreviewText();
         CopyReportButton.IsEnabled = true;
         SaveMarkdownButton.IsEnabled = true;
         SaveJsonButton.IsEnabled = true;
+        UpdatePrimaryButtonHierarchy();
     }
 
-    /// <summary>
-    /// Says what fell short at the scan level. A walk that missed files and a file that was not fully read
-    /// are different shortfalls, and naming which one keeps INCOMPLETE from becoming a mood.
-    /// </summary>
+    private void PopulateSpotlightCard(ScanResult result)
+    {
+        _spotlightFile = _fileRows.FirstOrDefault();
+        if (_spotlightFile is null)
+        {
+            SpotlightCard.Visibility = Visibility.Collapsed;
+            CompactSingleFileBar.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        SpotlightCard.Visibility = Visibility.Visible;
+        FileAnalysis file = _spotlightFile;
+        bool singleFile = result.Files.Count == 1;
+        SpotlightHeadingText.Text = singleFile
+            ? (IsJapanese ? "対象ファイルの証拠" : "Target file evidence")
+            : (IsJapanese ? "最優先確認ファイル" : "Highest-risk file");
+
+        (string glyph, string fgKey, string bgKey) = ClassifyFileRisk(file);
+        SpotlightRiskBadge.Background = GetBrush(bgKey);
+        SpotlightRiskText.Foreground = GetBrush(fgKey);
+        SpotlightRiskText.Text = $"{glyph} {file.RiskCode} {file.RiskScore.ToString(CultureInfo.InvariantCulture)}";
+
+        SpotlightFilePathBox.Text = file.RelativePath;
+        string localizedSig = UiFormatters.LocalizeSignatureStatus(file.SignatureStatus, IsJapanese);
+        string sigPart = file.Signer != "—" ? $"{localizedSig} ({file.Signer})" : localizedSig;
+        SpotlightMetaText.Text = IsJapanese
+            ? $"{file.FileType} · {file.Architecture} · {file.SizeText} · 署名 {sigPart} · エントロピー {file.EntropyText}"
+            : $"{file.FileType} · {file.Architecture} · {file.SizeText} · Signature: {sigPart} · Entropy {file.EntropyText}";
+
+        List<string> originParts = [];
+        if (file.InternetZone.HasValue)
+        {
+            originParts.Add($"Zone {file.InternetZone.Value.ToString(CultureInfo.InvariantCulture)}");
+        }
+        if (file.SourceHost != "—")
+        {
+            originParts.Add(file.SourceHost);
+        }
+        if (file.CapabilityScanApplicable)
+        {
+            originParts.Add(IsJapanese
+                ? $"走査 {FileAnalysis.FormatSize(file.CapabilityScannedBytes)} / {file.SizeText}"
+                : $"Scanned {FileAnalysis.FormatSize(file.CapabilityScannedBytes)} / {file.SizeText}");
+        }
+        if (originParts.Count > 0)
+        {
+            SpotlightOriginText.Text = String.Join(" · ", originParts);
+            SpotlightOriginText.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            SpotlightOriginText.Visibility = Visibility.Collapsed;
+        }
+
+        string shaDisplay = String.IsNullOrWhiteSpace(file.Sha256) ? "—" : file.Sha256;
+        bool hasSha = !String.IsNullOrWhiteSpace(file.Sha256);
+        bool hasLookup = SecurityPolicy.TryBuildHashLookupUrl(file.Sha256, out _);
+
+        SpotlightSha256Box.Text = shaDisplay;
+        SpotlightCopyHashButton.IsEnabled = hasSha;
+        SpotlightCopyUrlButton.IsEnabled = hasLookup;
+
+        CompactSingleFileSha256Box.Text = shaDisplay;
+        CompactCopyHashButton.IsEnabled = hasSha;
+        CompactCopyUrlButton.IsEnabled = hasLookup;
+        CompactSingleFileBar.Visibility = singleFile && !_isWideMode ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private List<AspectTelemetryItem> BuildAspectTelemetry(ScanResult result)
+    {
+        bool ja = IsJapanese;
+        int total = result.Files.Count;
+        var items = new List<AspectTelemetryItem>(5);
+
+        bool walkOk = result.TraversalComplete;
+        items.Add(new AspectTelemetryItem(
+            walkOk ? "✓" : "△",
+            ja ? "探索" : "Walk",
+            ja ? "フォルダー探索" : "Directory walk",
+            walkOk ? (ja ? "済" : "OK") : (ja ? "未完" : "Partial"),
+            walkOk ? (ja ? "全項目を到達" : "All entries reached") : (ja ? "上限で中断" : "Stopped at limit"),
+            GetBrush(walkOk ? "GoodBrush" : "WarnBrush"),
+            GetBrush(walkOk ? "PanelBrush" : "WarnTintBrush")));
+
+        AddAspectSlot(items, result, InspectionLimit.Digest, total,
+            ja ? "ハッシュ" : "Digest",
+            ja ? "SHA-256 算出" : "SHA-256 digest");
+        AddAspectSlot(items, result, InspectionLimit.Content, total,
+            ja ? "内容" : "Content",
+            ja ? "能力語の内容走査" : "Capability content");
+        AddAspectSlot(items, result, InspectionLimit.Signature, total,
+            ja ? "署名" : "Signature",
+            ja ? "オフライン署名確認" : "Offline signature");
+        AddAspectSlot(items, result, InspectionLimit.Structure, total,
+            ja ? "構造" : "Structure",
+            ja ? "書庫・構造解析" : "Archive & structure");
+
+        return items;
+    }
+
+    private void AddAspectSlot(
+        List<AspectTelemetryItem> list,
+        ScanResult result,
+        InspectionLimit aspect,
+        int totalFiles,
+        string shortLabel,
+        string fullLabel)
+    {
+        bool ja = IsJapanese;
+        int limited = result.LimitedFileCount(aspect);
+        int okCount = Math.Max(0, totalFiles - limited);
+        bool ok = limited == 0;
+
+        string shortCount = ok ? (ja ? "済" : "OK") : limited.ToString(CultureInfo.InvariantCulture);
+        string detailStatus = ok
+            ? (ja
+                ? $"{totalFiles.ToString(CultureInfo.InvariantCulture)}/{totalFiles.ToString(CultureInfo.InvariantCulture)} 確認済"
+                : $"{totalFiles.ToString(CultureInfo.InvariantCulture)}/{totalFiles.ToString(CultureInfo.InvariantCulture)} verified")
+            : (ja
+                ? $"{okCount.ToString(CultureInfo.InvariantCulture)}/{totalFiles.ToString(CultureInfo.InvariantCulture)} · 未完了 {limited.ToString(CultureInfo.InvariantCulture)}"
+                : $"{okCount.ToString(CultureInfo.InvariantCulture)}/{totalFiles.ToString(CultureInfo.InvariantCulture)} · {limited.ToString(CultureInfo.InvariantCulture)} incomplete");
+
+        list.Add(new AspectTelemetryItem(
+            ok ? "✓" : "△",
+            shortLabel,
+            fullLabel,
+            shortCount,
+            detailStatus,
+            GetBrush(ok ? "GoodBrush" : "WarnBrush"),
+            GetBrush(ok ? "PanelBrush" : "WarnTintBrush")));
+    }
+
+    private List<FindingRowItem> BuildFindingRows(ScanResult result, out int totalFindingCount)
+    {
+        List<(FileAnalysis File, Indicator Indicator)> allOrdered = result.Files
+            .SelectMany(file => file.Indicators.Select(indicator => (file, indicator)))
+            .OrderByDescending(item => item.indicator.Score)
+            .ThenBy(item => item.file.RelativePath, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        totalFindingCount = allOrdered.Count;
+        if (allOrdered.Count == 0)
+        {
+            if (result.IsPartial)
+            {
+                return
+                [
+                    new FindingRowItem(
+                        IsJapanese ? "◆ 未完了" : "◆ Partial",
+                        IsJapanese ? "未確認の範囲が残っているため、安全性を評価できません。" : "Some content remains unchecked, so safety cannot be assessed.",
+                        String.Empty,
+                        GetBrush("WarnTintBrush"),
+                        GetBrush("BorderSubtleBrush"),
+                        GetBrush("WarnBrush"),
+                        null,
+                        IsJapanese ? "未完了の通知" : "Incomplete notice")
+                ];
+            }
+
+            return
+            [
+                new FindingRowItem(
+                    IsJapanese ? "✓ 所見なし" : "✓ Clear",
+                    IsJapanese ? "静的調査の範囲では、優先警告はありません。" : "No priority warning was found within the static inspection scope.",
+                    String.Empty,
+                    GetBrush("GoodTintBrush"),
+                    GetBrush("BorderSubtleBrush"),
+                    GetBrush("GoodBrush"),
+                    null,
+                    IsJapanese ? "明白な指標なし" : "No obvious indicator")
+            ];
+        }
+
+        List<(FileAnalysis File, Indicator Indicator)> top = allOrdered.Take(25).ToList();
+        var rows = new List<FindingRowItem>(top.Count);
+        foreach ((FileAnalysis file, Indicator indicator) in top)
+        {
+            string message = IsJapanese ? indicator.Japanese : indicator.English;
+            (string chipText, string bgKey, string fgKey) = BuildIndicatorChip(indicator);
+            rows.Add(new FindingRowItem(
+                chipText,
+                message,
+                file.RelativePath,
+                GetBrush(bgKey),
+                GetBrush("BorderSubtleBrush"),
+                GetBrush(fgKey),
+                file,
+                $"{chipText} {message} ({file.RelativePath})"));
+        }
+        return rows;
+    }
+
+    private (string ChipText, string BgKey, string FgKey) BuildIndicatorChip(Indicator indicator)
+    {
+        string score = "+" + indicator.Score.ToString(CultureInfo.InvariantCulture);
+        string label = UiFormatters.LocalizeSeverityLabel(indicator.Severity, IsJapanese);
+        return indicator.Severity switch
+        {
+            "danger" => ($"▲ {label} {score}", "DangerTintBrush", "DangerBrush"),
+            "watch" => ($"◆ {label} {score}", "WarnTintBrush", "WarnBrush"),
+            "good" => ($"✓ {label} {score}", "GoodTintBrush", "GoodBrush"),
+            _ => ($"● {label} {score}", "InfoTintBrush", "InfoBrush")
+        };
+    }
+
+    private void FindingRow_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: FileAnalysis file })
+        {
+            OpenFileInFilesPage(file);
+        }
+    }
+
+    private void SpotlightOpenFile_Click(object sender, RoutedEventArgs e)
+    {
+        if (_spotlightFile is not null)
+        {
+            OpenFileInFilesPage(_spotlightFile);
+        }
+    }
+
+    private void OpenFileInFilesPage(FileAnalysis file)
+    {
+        _state.SetFileFilter("ALL");
+        AllFilterRadio.IsChecked = true;
+        FileSearchBox.Clear();
+        _state.SetFileSearch(String.Empty);
+        ApplyFileFilter();
+        ShowPage(UiPage.Files);
+
+        if (FileGrid.ItemsSource is IEnumerable<FileRowItem> rows)
+        {
+            FileRowItem? match = rows.FirstOrDefault(r => ReferenceEquals(r.File, file));
+            if (match is not null)
+            {
+                FileGrid.SelectedItem = match;
+                FileGrid.ScrollIntoView(match);
+                FileGrid.Focus();
+            }
+        }
+    }
+
+    private void FileSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        _state.SetFileSearch(FileSearchBox.Text);
+        ApplyFileFilter();
+    }
+
+    private void ClearSearch_Click(object sender, RoutedEventArgs e)
+    {
+        FileSearchBox.Clear();
+        FileSearchBox.Focus();
+    }
+
+    private void FileFilter_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not RadioButton { CommandParameter: string filter }) return;
+        _state.SetFileFilter(filter);
+        ApplyFileFilter();
+    }
+
+    private void ResetFileFilters()
+    {
+        _state.SetFileFilter("ALL");
+        _state.SetFileSearch(String.Empty);
+        if (AllFilterRadio is not null) AllFilterRadio.IsChecked = true;
+        if (FileSearchBox is not null && !String.IsNullOrEmpty(FileSearchBox.Text))
+        {
+            FileSearchBox.Clear();
+        }
+        else
+        {
+            ApplyFileFilter();
+        }
+    }
+
+    private void ApplyFileFilter()
+    {
+        if (FileSearchBox is null || FileGrid is null || FileFilterCountText is null ||
+            FileSearchHintText is null || ClearSearchButton is null) return;
+
+        FileAnalysis? selectedFile = (FileGrid.SelectedItem as FileRowItem)?.File;
+        List<FileAnalysis> matched = FileViewQuery.Apply(_fileRows, _state.FileRiskFilter, _state.FileSearchText);
+        List<FileRowItem> rowItems = matched.Select(CreateFileRowItem).ToList();
+
+        FileGrid.ItemsSource = rowItems;
+        FileFilterCountText.Text = $"{matched.Count.ToString(CultureInfo.InvariantCulture)} / {_fileRows.Count.ToString(CultureInfo.InvariantCulture)}";
+        FileSearchHintText.Visibility = String.IsNullOrEmpty(FileSearchBox.Text) ? Visibility.Visible : Visibility.Collapsed;
+        ClearSearchButton.IsEnabled = !String.IsNullOrEmpty(FileSearchBox.Text);
+
+        FileRowItem? nextSelection = selectedFile is not null
+            ? rowItems.FirstOrDefault(item => ReferenceEquals(item.File, selectedFile))
+            : null;
+        if (nextSelection is not null)
+        {
+            FileGrid.SelectedItem = nextSelection;
+        }
+        else if (rowItems.Count > 0)
+        {
+            FileGrid.SelectedIndex = 0;
+        }
+        else
+        {
+            ClearInspector(
+                _fileRows.Count == 0
+                    ? (IsJapanese ? "ファイルを選択すると根拠と詳細を表示します。" : "Select a file to view evidence and details.")
+                    : (IsJapanese ? "条件に一致するファイルはありません。" : "No file matches the current filters."));
+        }
+    }
+
+    private FileRowItem CreateFileRowItem(FileAnalysis file)
+    {
+        (string glyph, string fgKey, _) = ClassifyFileRisk(file);
+        string localizedSig = UiFormatters.LocalizeSignatureStatus(file.SignatureStatus, IsJapanese);
+        string sigBrushKey = file.SignatureStatus.Equals("Valid", StringComparison.OrdinalIgnoreCase)
+            ? "GoodBrush"
+            : file.SignatureStatus is "HashMismatch" or "Revoked"
+                ? "DangerBrush"
+                : "MutedBrush";
+        string incompleteTip = file.InspectionLimited
+            ? (IsJapanese ? $"未完了: {DescribeLimits(file.Limits)}" : $"Incomplete: {DescribeLimits(file.Limits)}")
+            : String.Empty;
+        return new FileRowItem(
+            file,
+            $"{glyph} {file.RiskDisplay}",
+            GetBrush(fgKey),
+            localizedSig,
+            GetBrush(sigBrushKey),
+            incompleteTip);
+    }
+
+    private void FileGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (FileGrid.SelectedItem is not FileRowItem row)
+        {
+            CopyHashButton.IsEnabled = false;
+            CopyLookupUrlButton.IsEnabled = false;
+            return;
+        }
+
+        UpdateFileInspector(row.File);
+        CopyHashButton.IsEnabled = !String.IsNullOrWhiteSpace(row.File.Sha256);
+        CopyLookupUrlButton.IsEnabled = SecurityPolicy.TryBuildHashLookupUrl(row.File.Sha256, out _);
+    }
+
+    private void ClearInspector(string? emptyMessage = null)
+    {
+        InspectorFilePathBox.Text = String.Empty;
+        InspectorIncompleteBadge.Visibility = Visibility.Collapsed;
+        InspectorDetailContent.Visibility = Visibility.Collapsed;
+        InspectorEmptyText.Visibility = Visibility.Visible;
+        InspectorEmptyText.Text = emptyMessage ?? (IsJapanese
+            ? "ファイルを選択すると根拠と詳細を表示します。"
+            : "Select a file to view evidence and details.");
+        InspectorEvidenceList.ItemsSource = null;
+        InspectorFieldsList.ItemsSource = null;
+        InspectorSha256Box.Text = String.Empty;
+        CopyHashButton.IsEnabled = false;
+        CopyLookupUrlButton.IsEnabled = false;
+    }
+
+    private void UpdateFileInspector(FileAnalysis file)
+    {
+        bool ja = IsJapanese;
+        InspectorEmptyText.Visibility = Visibility.Collapsed;
+        InspectorDetailContent.Visibility = Visibility.Visible;
+        InspectorFilePathBox.Text = file.RelativePath;
+
+        if (file.InspectionLimited)
+        {
+            InspectorIncompleteText.Text = ja ? $"△ 未完了: {DescribeLimits(file.Limits)}" : $"△ Incomplete: {DescribeLimits(file.Limits)}";
+            InspectorIncompleteBadge.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            InspectorIncompleteBadge.Visibility = Visibility.Collapsed;
+        }
+
+        List<EvidenceChipItem> evidence = [];
+        if (file.Indicators.Count > 0)
+        {
+            foreach (Indicator indicator in file.Indicators.OrderByDescending(i => i.Score))
+            {
+                (string chipText, string bgKey, string fgKey) = BuildIndicatorChip(indicator);
+                evidence.Add(new EvidenceChipItem(
+                    chipText,
+                    ja ? indicator.Japanese : indicator.English,
+                    GetBrush(bgKey),
+                    GetBrush("BorderSubtleBrush"),
+                    GetBrush(fgKey)));
+            }
+        }
+        else
+        {
+            evidence.Add(new EvidenceChipItem(
+                ja ? "✓ 所見なし" : "✓ Clear",
+                ja ? "静的調査の範囲では特記すべき指標はありません。" : "No notable indicator within static inspection scope.",
+                GetBrush("GoodTintBrush"),
+                GetBrush("BorderSubtleBrush"),
+                GetBrush("GoodBrush")));
+        }
+        InspectorEvidenceList.ItemsSource = evidence;
+        InspectorSha256Box.Text = String.IsNullOrWhiteSpace(file.Sha256) ? "—" : file.Sha256;
+
+        Brush textBrush = GetBrush("TextBrush");
+        Brush warnBrush = GetBrush("WarnBrush");
+        string sigText = UiFormatters.LocalizeSignatureStatus(file.SignatureStatus, ja);
+        if (file.Signer != "—") sigText = $"{sigText} · {file.Signer}";
+
+        string typeText = file.Architecture != "—" ? $"{file.FileType} ({file.Architecture})" : file.FileType;
+        string sizeEntropyText = $"{file.SizeText} · {(ja ? "エントロピー" : "Entropy")} {file.EntropyText}";
+        string originText = file.InternetZone.HasValue
+            ? $"Zone {file.InternetZone.Value.ToString(CultureInfo.InvariantCulture)} · {file.SourceHost}"
+            : file.SourceHost;
+
+        var fields = new List<InspectorFieldItem>
+        {
+            new(ja ? "種類" : "Type", typeText, UiFont, textBrush),
+            new(ja ? "サイズ" : "Size", sizeEntropyText, MonoFont, textBrush),
+            new(ja ? "署名" : "Signature", sigText, UiFont, textBrush),
+            new(ja ? "入手元" : "Origin", originText, MonoFont, textBrush)
+        };
+
+        if (file.CapabilityScanApplicable)
+        {
+            fields.Add(new InspectorFieldItem(
+                ja ? "走査範囲" : "Coverage",
+                $"{FileAnalysis.FormatSize(file.CapabilityScannedBytes)} / {file.SizeText}",
+                MonoFont,
+                textBrush));
+        }
+        if (file.ArchiveEntries > 0)
+        {
+            fields.Add(new InspectorFieldItem(
+                ja ? "書庫項目" : "Archive",
+                ja ? $"{file.ArchiveEntries.ToString(CultureInfo.InvariantCulture)} 項目" : $"{file.ArchiveEntries.ToString(CultureInfo.InvariantCulture)} entries",
+                MonoFont,
+                textBrush));
+        }
+        if (file.ArchiveContentScanApplicable)
+        {
+            string coverage = file.ArchiveContentTotalKnown
+                ? $"{FileAnalysis.FormatSize(file.ArchiveContentScannedBytes)} / {FileAnalysis.FormatSize(file.ArchiveContentEligibleBytes)}"
+                : ja
+                    ? $"{FileAnalysis.FormatSize(file.ArchiveContentScannedBytes)} 走査 / 合計不明"
+                    : $"{FileAnalysis.FormatSize(file.ArchiveContentScannedBytes)} scanned / total unknown";
+            fields.Add(new InspectorFieldItem(ja ? "ZIP 本文" : "ZIP body", coverage, MonoFont, textBrush));
+        }
+        if (file.ArchiveBudgetTailEntryBodies > 0)
+        {
+            string tail = ja
+                ? $"未確認 {file.ArchiveBudgetTailEntryBodies.ToString(CultureInfo.InvariantCulture)} 件（実行要素名 {file.ArchiveBudgetTailActiveEntries.ToString(CultureInfo.InvariantCulture)} / 書庫名 {file.ArchiveBudgetTailContainerEntries.ToString(CultureInfo.InvariantCulture)}）"
+                : $"{file.ArchiveBudgetTailEntryBodies.ToString(CultureInfo.InvariantCulture)} unexamined (active {file.ArchiveBudgetTailActiveEntries.ToString(CultureInfo.InvariantCulture)} / container {file.ArchiveBudgetTailContainerEntries.ToString(CultureInfo.InvariantCulture)})";
+            fields.Add(new InspectorFieldItem(ja ? "ZIP 予算後" : "ZIP tail", tail, UiFont, warnBrush));
+        }
+        if (file.NestedArchivesInspected > 0)
+        {
+            string nested = ja
+                ? $"{file.NestedArchivesInspected.ToString(CultureInfo.InvariantCulture)} 件 / {file.NestedArchiveEntriesInspected.ToString(CultureInfo.InvariantCulture)} 項目 / 深さ {file.ArchiveMaxDepthInspected.ToString(CultureInfo.InvariantCulture)}"
+                : $"{file.NestedArchivesInspected.ToString(CultureInfo.InvariantCulture)} archive(s) / {file.NestedArchiveEntriesInspected.ToString(CultureInfo.InvariantCulture)} entries / depth {file.ArchiveMaxDepthInspected.ToString(CultureInfo.InvariantCulture)}";
+            fields.Add(new InspectorFieldItem(ja ? "入れ子 ZIP" : "Nested ZIP", nested, MonoFont, textBrush));
+        }
+        if (file.ArchiveHasPrefix)
+        {
+            string prefix = file.ArchivePrefixBytes > 0 ? FileAnalysis.FormatSize(file.ArchivePrefixBytes) : (ja ? "あり" : "present");
+            fields.Add(new InspectorFieldItem(ja ? "前置き" : "Prefix", prefix, MonoFont, warnBrush));
+        }
+        if (file.ShortcutTarget != "—")
+        {
+            fields.Add(new InspectorFieldItem(ja ? "起動先" : "Target", file.ShortcutTarget, MonoFont, textBrush));
+        }
+        if (file.ShortcutArguments != "—")
+        {
+            fields.Add(new InspectorFieldItem(ja ? "引数" : "Arguments", file.ShortcutArguments, MonoFont, warnBrush));
+        }
+
+        InspectorFieldsList.ItemsSource = fields;
+    }
+
+    private void CopyHash_Click(object sender, RoutedEventArgs e)
+    {
+        if (FileGrid.SelectedItem is FileRowItem row) CopyFileHash(row.File);
+    }
+
+    private void CopyLookupUrl_Click(object sender, RoutedEventArgs e)
+    {
+        if (FileGrid.SelectedItem is FileRowItem row) CopyFileLookupUrl(row.File);
+    }
+
+    private void SpotlightCopyHash_Click(object sender, RoutedEventArgs e)
+    {
+        if (_spotlightFile is not null) CopyFileHash(_spotlightFile);
+    }
+
+    private void SpotlightCopyUrl_Click(object sender, RoutedEventArgs e)
+    {
+        if (_spotlightFile is not null) CopyFileLookupUrl(_spotlightFile);
+    }
+
+    private void CopyFileHash(FileAnalysis file)
+    {
+        if (String.IsNullOrWhiteSpace(file.Sha256)) return;
+        _showingLookupDisclosure = false;
+        CopyTextSafely(
+            file.Sha256,
+            IsJapanese ? "SHA-256 をコピーしました" : "SHA-256 copied",
+            "TextBrush",
+            showBanner: false);
+    }
+
+    private void CopyFileLookupUrl(FileAnalysis file)
+    {
+        if (!SecurityPolicy.TryBuildHashLookupUrl(file.Sha256, out string url)) return;
+        string disclosure = UiFormatters.LookupUrlCopiedDisclosure(IsJapanese);
+        _showingLookupDisclosure = true;
+        CopyTextSafely(url, disclosure, "WarnBrush", showBanner: true);
+    }
+
+    private void CopyReport_Click(object sender, RoutedEventArgs e)
+    {
+        if (_result is null) return;
+        _showingLookupDisclosure = false;
+        string content = _state.ReportFormat == ReportFormat.Json
+            ? ReportBuilder.BuildJson(_result, _state.Language)
+            : ReportBuilder.Build(_result, _state.Language);
+        CopyTextSafely(
+            content,
+            IsJapanese ? "レポートをコピーしました" : "Report copied",
+            "TextBrush",
+            showBanner: false);
+    }
+
+    private void CopyTextSafely(string value, string successMessage, string brushKey, bool showBanner)
+    {
+        try
+        {
+            Clipboard.SetText(value);
+            SetStatusNotification(successMessage, brushKey);
+            if (showBanner)
+            {
+                ShowImportantNotice(successMessage, "WarnTintBrush", "WarnBrush");
+            }
+            else
+            {
+                DismissImportantNotice();
+            }
+        }
+        catch (ExternalException)
+        {
+            string msg = IsJapanese ? "クリップボードを使用できませんでした" : "The clipboard is currently unavailable";
+            SetStatusNotification(msg, "WarnBrush");
+            ShowImportantNotice(msg, "WarnTintBrush", "WarnBrush");
+        }
+    }
+
+    private void SaveMarkdown_Click(object sender, RoutedEventArgs e)
+    {
+        if (_result is null) return;
+        var dialog = new SaveFileDialog
+        {
+            Title = IsJapanese ? "Markdown レポートを保存" : "Save Markdown report",
+            Filter = "Markdown (*.md)|*.md",
+            FileName = $"pc-black-box-{DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}.md",
+            AddExtension = true
+        };
+        if (dialog.ShowDialog(this) == true)
+        {
+            try
+            {
+                SafeReportWriter.Write(dialog.FileName, ReportBuilder.Build(_result, _state.Language), _result, ".md", allowOverwrite: true);
+                DismissImportantNotice();
+                SetStatusNotification(
+                    IsJapanese ? "Markdown レポートを保存しました" : "Markdown report saved",
+                    "GoodBrush");
+            }
+            catch
+            {
+                string msg = IsJapanese ? "安全上の理由で保存できませんでした" : "The report could not be saved safely";
+                SetStatusNotification(msg, "DangerBrush");
+                ShowImportantNotice(msg, "DangerTintBrush", "DangerBrush");
+            }
+        }
+    }
+
+    private void SaveJson_Click(object sender, RoutedEventArgs e)
+    {
+        if (_result is null) return;
+        var dialog = new SaveFileDialog
+        {
+            Title = IsJapanese ? "JSON レポートを保存" : "Save JSON report",
+            Filter = "JSON (*.json)|*.json",
+            FileName = $"pc-black-box-{DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}.json",
+            AddExtension = true
+        };
+        if (dialog.ShowDialog(this) == true)
+        {
+            try
+            {
+                SafeReportWriter.Write(dialog.FileName, ReportBuilder.BuildJson(_result, _state.Language), _result, ".json", allowOverwrite: true);
+                DismissImportantNotice();
+                SetStatusNotification(
+                    IsJapanese ? "JSON レポートを保存しました" : "JSON report saved",
+                    "GoodBrush");
+            }
+            catch
+            {
+                string msg = IsJapanese ? "安全上の理由で保存できませんでした" : "The report could not be saved safely";
+                SetStatusNotification(msg, "DangerBrush");
+                ShowImportantNotice(msg, "DangerTintBrush", "DangerBrush");
+            }
+        }
+    }
+
+    private void ReportFormat_Click(object sender, RoutedEventArgs e)
+    {
+        _state.SetReportFormat(ReportJsonRadio.IsChecked == true ? ReportFormat.Json : ReportFormat.Markdown);
+        UpdateReportPreviewText();
+        UpdatePrimaryButtonHierarchy();
+    }
+
+    private void ReportWrap_Click(object sender, RoutedEventArgs e)
+    {
+        bool wrap = ReportWrapToggle.IsChecked == true;
+        ReportPreviewText.TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        ReportPreviewText.HorizontalScrollBarVisibility = wrap ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+    }
+
+    private void ReportFindToggle_Click(object sender, RoutedEventArgs e)
+    {
+        SetReportSearchOpen(ReportFindToggle.IsChecked == true);
+    }
+
+    private void SetReportSearchOpen(bool open)
+    {
+        ReportSearchBar.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        ReportFindToggle.IsChecked = open;
+        if (open)
+        {
+            ReportSearchBox.Focus();
+            ReportSearchBox.SelectAll();
+            RefreshReportSearchMatches(jumpToFirst: false);
+        }
+    }
+
+    private void ReportSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        ReportSearchHintText.Visibility = String.IsNullOrEmpty(ReportSearchBox.Text) ? Visibility.Visible : Visibility.Collapsed;
+        RefreshReportSearchMatches(jumpToFirst: true);
+    }
+
+    private void ReportSearchBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            bool reverse = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+            StepReportMatch(reverse ? -1 : 1);
+            e.Handled = true;
+        }
+    }
+
+    private void ReportFindPrev_Click(object sender, RoutedEventArgs e) => StepReportMatch(-1);
+    private void ReportFindNext_Click(object sender, RoutedEventArgs e) => StepReportMatch(1);
+    private void ReportFindClose_Click(object sender, RoutedEventArgs e) => SetReportSearchOpen(false);
+
+    private void RefreshReportSearchMatches(bool jumpToFirst)
+    {
+        _reportMatches = UiFormatters.FindReportMatchIndices(ReportPreviewText.Text, ReportSearchBox.Text);
+        if (_reportMatches.Count == 0)
+        {
+            _reportMatchIndex = -1;
+            ReportSearchCountText.Text = "0 / 0";
+            return;
+        }
+
+        if (jumpToFirst || _reportMatchIndex < 0 || _reportMatchIndex >= _reportMatches.Count)
+        {
+            _reportMatchIndex = 0;
+        }
+
+        HighlightCurrentReportMatch();
+    }
+
+    private void StepReportMatch(int delta)
+    {
+        if (_reportMatches.Count == 0) return;
+        _reportMatchIndex = (_reportMatchIndex + delta + _reportMatches.Count) % _reportMatches.Count;
+        HighlightCurrentReportMatch();
+    }
+
+    private void HighlightCurrentReportMatch()
+    {
+        if (_reportMatchIndex < 0 || _reportMatchIndex >= _reportMatches.Count) return;
+        int offset = _reportMatches[_reportMatchIndex];
+        int length = ReportSearchBox.Text.Length;
+        ReportSearchCountText.Text = $"{(_reportMatchIndex + 1).ToString(CultureInfo.InvariantCulture)} / {_reportMatches.Count.ToString(CultureInfo.InvariantCulture)}";
+        int line = ReportPreviewText.GetLineIndexFromCharacterIndex(offset);
+        if (line >= 0) ReportPreviewText.ScrollToLine(line);
+        ReportPreviewText.Select(offset, length);
+    }
+
+    private void UpdateReportPreviewText()
+    {
+        if (_result is null)
+        {
+            ClearReportPreview();
+            return;
+        }
+
+        ReportPreviewText.Text = _state.ReportFormat == ReportFormat.Json
+            ? ReportBuilder.BuildJson(_result, _state.Language)
+            : ReportBuilder.Build(_result, _state.Language);
+        if (ReportSearchBar.Visibility == Visibility.Visible)
+        {
+            RefreshReportSearchMatches(jumpToFirst: false);
+        }
+    }
+
+    private void ClearReportPreview()
+    {
+        ReportPreviewText.Text = IsJapanese
+            ? "調査完了後にレポートが表示されます。"
+            : "The report will appear after inspection.";
+        CopyReportButton.IsEnabled = false;
+        SaveMarkdownButton.IsEnabled = false;
+        SaveJsonButton.IsEnabled = false;
+        _reportMatches = [];
+        _reportMatchIndex = -1;
+        ReportSearchCountText.Text = "0 / 0";
+    }
+
+    private void Window_DragEnter(object sender, DragEventArgs e)
+    {
+        if (!_state.CanAcceptDrop || !e.Data.GetDataPresent(DataFormats.FileDrop))
+        {
+            e.Effects = DragDropEffects.None;
+            DropOverlay.Visibility = Visibility.Collapsed;
+            if (!_state.CanAcceptDrop)
+            {
+                SetStatusNotification(
+                    IsJapanese ? "調査中は対象を変更できません。停止してから選び直してください。" : "Cannot switch targets while inspecting. Cancel first.",
+                    "WarnBrush");
+            }
+        }
+        else
+        {
+            e.Effects = DragDropEffects.Copy;
+            DropOverlay.Visibility = Visibility.Visible;
+        }
+        e.Handled = true;
+    }
+
+    private void Window_DragOver(object sender, DragEventArgs e)
+    {
+        bool allowed = _state.CanAcceptDrop && e.Data.GetDataPresent(DataFormats.FileDrop);
+        e.Effects = allowed ? DragDropEffects.Copy : DragDropEffects.None;
+        DropOverlay.Visibility = allowed ? Visibility.Visible : Visibility.Collapsed;
+        e.Handled = true;
+    }
+
+    private void Window_DragLeave(object sender, DragEventArgs e)
+    {
+        DropOverlay.Visibility = Visibility.Collapsed;
+    }
+
+    private void Window_Drop(object sender, DragEventArgs e)
+    {
+        DropOverlay.Visibility = Visibility.Collapsed;
+        if (!_state.CanAcceptDrop)
+        {
+            SetStatusNotification(
+                IsJapanese ? "調査中は対象を変更できません。停止してから選び直してください。" : "Cannot switch targets while inspecting. Cancel first.",
+                "WarnBrush");
+            return;
+        }
+
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] paths && paths.Length == 1)
+        {
+            SelectTarget(paths[0]);
+            ShowPage(UiPage.Overview);
+        }
+        else
+        {
+            string msg = IsJapanese ? "一度に選べる対象は 1 つだけです。" : "Select exactly one target at a time.";
+            SetStatusNotification(msg, "WarnBrush");
+            ShowImportantNotice(msg, "WarnTintBrush", "WarnBrush");
+        }
+    }
+
+    private void OverviewNav_Click(object sender, RoutedEventArgs e) => ShowPage(UiPage.Overview);
+    private void FilesNav_Click(object sender, RoutedEventArgs e) => ShowPage(UiPage.Files);
+    private void ReportNav_Click(object sender, RoutedEventArgs e) => ShowPage(UiPage.Report);
+
+    private void ShowPage(UiPage page)
+    {
+        _state.SetPage(page);
+        OverviewPage.Visibility = page == UiPage.Overview ? Visibility.Visible : Visibility.Collapsed;
+        FilesPage.Visibility = page == UiPage.Files ? Visibility.Visible : Visibility.Collapsed;
+        ReportPage.Visibility = page == UiPage.Report ? Visibility.Visible : Visibility.Collapsed;
+
+        OverviewNav.IsChecked = page == UiPage.Overview;
+        FilesNav.IsChecked = page == UiPage.Files;
+        ReportNav.IsChecked = page == UiPage.Report;
+
+        UIElement activeRoot = page switch
+        {
+            UiPage.Files => FilesPage,
+            UiPage.Report => ReportPage,
+            _ => OverviewPage
+        };
+        InvalidateVisualSubtree(activeRoot);
+        UpdatePrimaryButtonHierarchy();
+    }
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        UiShortcutAction action = UiSessionState.ResolveShortcut(
+            e.Key,
+            e.SystemKey,
+            Keyboard.Modifiers,
+            _state.IsBusy,
+            _state.CanInspect,
+            _state.ActivePage,
+            PostureDrawer.Visibility == Visibility.Visible,
+            ReportSearchBar.Visibility == Visibility.Visible,
+            FileSearchBox.IsKeyboardFocusWithin && !String.IsNullOrEmpty(FileSearchBox.Text));
+
+        if (action == UiShortcutAction.None) return;
+
+        switch (action)
+        {
+            case UiShortcutAction.OpenFile:
+                SelectFile_Click(this, new RoutedEventArgs());
+                break;
+            case UiShortcutAction.OpenFolder:
+                SelectFolder_Click(this, new RoutedEventArgs());
+                break;
+            case UiShortcutAction.FocusFileSearch:
+                ShowPage(UiPage.Files);
+                FileSearchBox.Focus();
+                FileSearchBox.SelectAll();
+                break;
+            case UiShortcutAction.ToggleReportSearch:
+                SetReportSearchOpen(true);
+                break;
+            case UiShortcutAction.StartInspect:
+                Inspect_Click(this, new RoutedEventArgs());
+                break;
+            case UiShortcutAction.CancelScan:
+                Cancel_Click(this, new RoutedEventArgs());
+                break;
+            case UiShortcutAction.ClosePostureDrawer:
+                PostureDrawer.Visibility = Visibility.Collapsed;
+                UpdateSecurityPostureDisplays();
+                break;
+            case UiShortcutAction.CloseReportSearch:
+                SetReportSearchOpen(false);
+                break;
+            case UiShortcutAction.ClearFileSearch:
+                FileSearchBox.Clear();
+                break;
+            case UiShortcutAction.ShowOverview:
+                ShowPage(UiPage.Overview);
+                break;
+            case UiShortcutAction.ShowFiles:
+                ShowPage(UiPage.Files);
+                break;
+            case UiShortcutAction.ShowReport:
+                ShowPage(UiPage.Report);
+                break;
+            case UiShortcutAction.ToggleLanguage:
+                Language_Click(this, new RoutedEventArgs());
+                break;
+        }
+        e.Handled = true;
+    }
+
+    private void Language_Click(object sender, RoutedEventArgs e)
+    {
+        _state.ToggleLanguage();
+        SettingsStore.Save(new AppSettings(_state.Language, _state.TextSize));
+        ApplyLanguage();
+        if (_result is not null)
+        {
+            // Preserve current Files search, risk filter, and selected file across language switch.
+            ShowResult(_result, resetFilters: false);
+            if (_showingLookupDisclosure)
+            {
+                string disclosure = UiFormatters.LookupUrlCopiedDisclosure(IsJapanese);
+                SetStatusNotification(disclosure, "WarnBrush");
+                ShowImportantNotice(disclosure, "WarnTintBrush", "WarnBrush");
+            }
+        }
+        else
+        {
+            RenderPhasePresentation();
+        }
+    }
+
+    private void TextSize_Click(object sender, RoutedEventArgs e)
+    {
+        _state.CycleTextSize();
+        SettingsStore.Save(new AppSettings(_state.Language, _state.TextSize));
+        ApplyTextSize();
+        UpdateTextSizeButton();
+    }
+
+    private void ApplyTextSize()
+    {
+        int step = (int)_state.TextSize;
+        foreach ((string key, int delta) in TextSizeKeys)
+        {
+            Resources[key] = (double)Application.Current.FindResource(key) - (step * delta);
+        }
+        InvalidateFilterButtonsMeasure();
+    }
+
+    private void InvalidateFilterButtonsMeasure()
+    {
+        if (FileFilterPanel is null) return;
+        InvalidateVisualSubtree(FileFilterPanel);
+    }
+
+    private static void InvalidateVisualSubtree(DependencyObject root)
+    {
+        if (root is UIElement element)
+        {
+            element.InvalidateMeasure();
+        }
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            InvalidateVisualSubtree(VisualTreeHelper.GetChild(root, i));
+        }
+    }
+
+    private void UpdateTextSizeButton()
+    {
+        bool ja = IsJapanese;
+        TextSizeButton.Content = _state.TextSize switch
+        {
+            TextSize.Standard => ja ? "文字: 標準" : "Text: Standard",
+            TextSize.Small => ja ? "文字: 小" : "Text: Small",
+            _ => ja ? "文字: 最小" : "Text: Smallest"
+        };
+        string tip = ja ? "文字の大きさを切り替え（標準 / 小 / 最小）" : "Cycle text size (Standard / Small / Smallest)";
+        TextSizeButton.ToolTip = tip;
+        AutomationProperties.SetName(TextSizeButton, tip);
+    }
+
+    private void ApplyLanguage()
+    {
+        bool ja = IsJapanese;
+        UpdateTextSizeButton();
+        UpdateWindowControlAutomationNames();
+
+        ReadOnlyBadgeText.Text = ja ? "読み取り専用" : "Read-only";
+        LanguageButton.Content = ja ? "English" : "日本語";
+        string langLabel = ja ? "表示言語を英語へ切り替え (Alt+L)" : "Switch language to Japanese (Alt+L)";
+        LanguageButton.ToolTip = langLabel;
+        AutomationProperties.SetName(LanguageButton, langLabel);
+
+        OverviewNavLabel.Text = ja ? "概要" : "Overview";
+        FilesNavLabel.Text = ja ? "ファイル" : "Files";
+        ReportNavLabel.Text = ja ? "レポート" : "Report";
+        AutomationProperties.SetName(OverviewNav, ja ? "概要 (Ctrl+1)" : "Overview (Ctrl+1)");
+        AutomationProperties.SetName(FilesNav, ja ? "ファイル一覧 (Ctrl+2)" : "Files (Ctrl+2)");
+        AutomationProperties.SetName(ReportNav, ja ? "レポート (Ctrl+3)" : "Report (Ctrl+3)");
+
+        SelectFileButton.Content = ja ? "ファイル" : "File";
+        SelectFolderButton.Content = ja ? "フォルダー" : "Folder";
+        AutomationProperties.SetName(SelectFileButton, ja ? "調査するファイルを選択 (Ctrl+O)" : "Select a file to inspect (Ctrl+O)");
+        AutomationProperties.SetName(SelectFolderButton, ja ? "調査するフォルダーを選択 (Ctrl+Shift+O)" : "Select a folder to inspect (Ctrl+Shift+O)");
+
+        IdleSelectFileButton.Content = ja ? "ファイルを選ぶ" : "Select file";
+        IdleSelectFolderButton.Content = ja ? "フォルダーを選ぶ" : "Select folder";
+        IdleInspectButton.Content = ja ? "調査開始" : "Inspect";
+        ScopeInspectTitleText.Text = ja ? "調査するもの" : "What is inspected";
+        ScopeNeverTitleText.Text = ja ? "しないこと・防御境界" : "What is never done";
+        PopulateIdleScopeCards();
+
+        DropOverlayTitleText.Text = ja ? "離すと対象を切り替えます" : "Release to select target";
+        DropOverlaySubText.Text = ja ? "対象ファイルは実行・変更・外部送信されません。" : "Targets are never executed, modified, or uploaded.";
+
+        FindingsTitleText.Text = ja ? "主な所見" : "Key findings";
+        FindingsHintText.Text = ja ? "項目を選んでファイル詳細へ" : "Select a finding to inspect file";
+        TelemetryTitleText.Text = ja ? "調査の完全性（5 観点）" : "Inspection completeness (5 aspects)";
+        SpotlightCopyHashButton.Content = ja ? "SHA-256 をコピー" : "Copy SHA-256";
+        SpotlightCopyUrlButton.Content = ja ? "照会 URL をコピー" : "Copy lookup URL";
+        SpotlightOpenFileButton.Content = ja ? "ファイル詳細へ" : "Inspect in Files";
+        SpotlightLookupHintText.Text = ja
+            ? "照会 URL を開くとハッシュが VirusTotal に渡ります（クリップボード履歴にも残り得ます）。"
+            : "Opening the lookup URL discloses the hash to VirusTotal (and Windows clipboard history if enabled).";
+        CompactCopyHashButton.Content = ja ? "SHA-256 をコピー" : "Copy SHA-256";
+        CompactCopyUrlButton.Content = ja ? "照会 URL をコピー" : "Copy lookup URL";
+
+        AllFilterLabel.Text = ja ? "すべて" : "All";
+        HighFilterLabel.Text = ja ? "高" : "High";
+        ReviewFilterLabel.Text = ja ? "確認" : "Review";
+        LowFilterLabel.Text = ja ? "低" : "Low";
+        ClearFilterLabel.Text = ja ? "所見なし" : "Clear";
+        IncompleteFilterLabel.Text = ja ? "未完了" : "Incomplete";
+        InvalidateFilterButtonsMeasure();
+
+        FileSearchHintText.Text = ja ? "ファイル名・種類・署名を検索" : "Search file, type, signature, or finding";
+        string searchTip = ja ? "ファイル名、種類、署名、署名者、所見を検索" : "Search file name, type, signature, signer, or finding";
+        FileSearchBox.ToolTip = searchTip;
+        AutomationProperties.SetName(FileSearchBox, searchTip);
+
+        string clearTip = ja ? "検索をクリア" : "Clear search";
+        ClearSearchButton.ToolTip = clearTip;
+        AutomationProperties.SetName(ClearSearchButton, clearTip);
+
+        RiskColumn.Header = ja ? "リスク" : "Risk";
+        FileColumn.Header = ja ? "ファイル" : "File";
+        SizeColumn.Header = ja ? "サイズ" : "Size";
+        TypeColumn.Header = ja ? "種類" : "Type";
+        SignatureColumn.Header = ja ? "署名" : "Signature";
+        Sha256Column.Header = "SHA-256";
+
+        CopyHashButton.Content = ja ? "SHA-256 をコピー" : "Copy SHA-256";
+        CopyLookupUrlButton.Content = ja ? "照会 URL をコピー" : "Copy lookup URL";
+        string lookupTip = ja
+            ? "開くとハッシュが VirusTotal に渡ります（クリップボード履歴にも残り得ます）"
+            : "Opening the URL discloses the hash to VirusTotal (and Windows clipboard history if enabled)";
+        CopyLookupUrlButton.ToolTip = lookupTip;
+        SpotlightCopyUrlButton.ToolTip = lookupTip;
+        CompactCopyUrlButton.ToolTip = lookupTip;
+
+        ReportTitleText.Text = UiFormatters.ReportHeading(ja);
+        ReportWrapToggle.Content = ja ? "折り返し" : "Wrap";
+        ReportFindToggle.Content = ja ? "検索" : "Find";
+        ReportSearchHintText.Text = ja ? "レポート内を検索 (Enter で次へ)" : "Find in report (Enter for next)";
+        AutomationProperties.SetName(ReportSearchBox, ja ? "レポート内を検索" : "Find in report");
+        AutomationProperties.SetName(ReportFindPrevButton, ja ? "前の一致へ" : "Previous match");
+        AutomationProperties.SetName(ReportFindNextButton, ja ? "次の一致へ" : "Next match");
+        AutomationProperties.SetName(ReportFindCloseButton, ja ? "検索バーを閉じる" : "Close search bar");
+        CopyReportButton.Content = ja ? "コピー" : "Copy";
+        SaveMarkdownButton.Content = ja ? "Markdown を保存" : "Save Markdown";
+        SaveJsonButton.Content = ja ? "JSON を保存" : "Save JSON";
+
+        AutomationProperties.SetName(DismissNoticeButton, ja ? "通知を閉じる" : "Dismiss notice");
+        AutomationProperties.SetName(ClosePostureDrawerButton, ja ? "セキュリティ基準パネルを閉じる" : "Close security posture panel");
+
+        UpdateBusyControls();
+        UpdateTargetPresentation();
+        UpdateSecurityPostureDisplays();
+        UpdatePrimaryButtonHierarchy();
+
+        if (_result is null)
+        {
+            ClearReportPreview();
+            ClearInspector();
+        }
+    }
+
+    private void RenderPhasePresentation()
+    {
+        bool ja = IsJapanese;
+        UpdateTargetPresentation();
+
+        switch (_state.Phase)
+        {
+            case UiPhase.Idle:
+                IdleHeaderText.Foreground = GetBrush("TextBrush");
+                IdleHeaderText.Text = ja ? "調査するファイルやフォルダーをここへドロップ" : "Drop a file or folder to inspect";
+                IdleTargetLeafText.Visibility = Visibility.Collapsed;
+                IdleSubText.Text = ja
+                    ? "対象は実行・変更せず、完全オフラインで静的に解析します。"
+                    : "Static offline inspection without executing or modifying the target.";
+                SetStatusNotification(
+                    ja ? "待機中 · Ctrl+O ファイル · Ctrl+Shift+O フォルダー · F5 調査"
+                       : "Idle · Ctrl+O File · Ctrl+Shift+O Folder · F5 Inspect",
+                    "MutedBrush");
+                break;
+
+            case UiPhase.Blocked:
+                IdleHeaderText.Foreground = GetBrush("WarnBrush");
+                IdleHeaderText.Text = ja ? "安全なローカル対象が必要です" : "A safe local target is required";
+                IdleTargetLeafText.Visibility = Visibility.Collapsed;
+                IdleSubText.Text = ja
+                    ? "ネットワーク経路、リンク、代替データストリームは対象にできません。"
+                    : "Network, link, and alternate-stream paths cannot be inspected.";
+                SetStatusNotification(
+                    ja ? "安全上の理由で、この場所は調査できません。" : "This location cannot be inspected safely.",
+                    "WarnBrush");
+                break;
+
+            case UiPhase.Ready:
+                IdleHeaderText.Foreground = GetBrush("TextBrush");
+                SetStatusNotification(
+                    ja ? "準備完了 — 対象は実行しません（F5 で調査開始）" : "Ready — target will not be executed (F5 to inspect)",
+                    "MutedBrush");
+                break;
+
+            case UiPhase.Scanning:
+                IdleHeaderText.Foreground = GetBrush("TextBrush");
+                IdleHeaderText.Text = ja ? "調査を実行しています…" : "Inspecting target…";
+                IdleSubText.Text = ja
+                    ? "実行せずに読み取り調査中です。Esc または停止ボタンでいつでも中止できます。"
+                    : "Reading without executing. Press Esc or Cancel at any time.";
+                SetStatusNotification(
+                    ja ? "実行せずに読み取り調査中です…" : "Reading the target without executing it…",
+                    "TextBrush");
+                break;
+
+            case UiPhase.Cancelling:
+                IdleHeaderText.Foreground = GetBrush("WarnBrush");
+                IdleHeaderText.Text = ja ? "調査を停止しています…" : "Cancelling inspection…";
+                SetStatusNotification(
+                    ja ? "調査を停止しています…" : "Cancelling inspection…",
+                    "WarnBrush");
+                break;
+
+            case UiPhase.Cancelled:
+                IdleHeaderText.Foreground = GetBrush("WarnBrush");
+                IdleHeaderText.Text = ja ? "調査を停止しました" : "Inspection cancelled";
+                IdleSubText.Text = ja
+                    ? "対象に変更は加えていません。途中結果は保持していません。"
+                    : "No changes were made to the target. Partial results were discarded.";
+                SetStatusNotification(
+                    ja ? "調査を停止しました。変更は行っていません。" : "Inspection cancelled. No changes were made.",
+                    "WarnBrush");
+                break;
+
+            case UiPhase.Error:
+                IdleHeaderText.Foreground = GetBrush("DangerBrush");
+                IdleHeaderText.Text = ja ? "調査を完了できませんでした" : "Inspection could not be completed";
+                IdleSubText.Text = ja
+                    ? "入力を変更せず停止しました。対象の状態を確認して選び直してください。"
+                    : "Stopped without modifying the target. Check the target and select it again.";
+                SetStatusNotification(
+                    ja ? "調査を完了できませんでした。入力を変更せず停止しました。" : "Inspection stopped without modifying the target.",
+                    "DangerBrush");
+                break;
+        }
+    }
+
+    private void UpdateWindowControlAutomationNames()
+    {
+        bool ja = IsJapanese;
+        bool maximized = WindowState == WindowState.Maximized;
+        AutomationProperties.SetName(MinimizeButton, ja ? "最小化" : "Minimize");
+        MinimizeButton.ToolTip = ja ? "最小化" : "Minimize";
+        string maxLabel = maximized
+            ? (ja ? "元のサイズに戻す" : "Restore")
+            : (ja ? "最大化" : "Maximize");
+        AutomationProperties.SetName(MaximizeButton, maxLabel);
+        MaximizeButton.ToolTip = maxLabel;
+        AutomationProperties.SetName(CloseButton, ja ? "閉じる" : "Close");
+        CloseButton.ToolTip = ja ? "閉じる" : "Close";
+    }
+
+    private void UpdateTargetPresentation()
+    {
+        bool ja = IsJapanese;
+        if (_overrideTargetLeaf is not null)
+        {
+            TargetPillIcon.Data = _overrideTargetIsDirectory ? FolderIconGeometry : FileIconGeometry;
+            TargetPillText.Text = SecurityPolicy.SanitizeText(_overrideTargetLeaf, 256);
+            TargetPillText.Foreground = GetBrush("TextBrush");
+            TargetPillText.ToolTip = null;
+            return;
+        }
+
+        string? selected = _state.SelectedTargetPath;
+        if (selected is null)
+        {
+            TargetPillIcon.Data = FolderIconGeometry;
+            TargetPillText.Text = _state.Phase == UiPhase.Blocked
+                ? (ja ? "対象ブロック" : "Target blocked")
+                : (ja ? "対象未選択" : "No target");
+            TargetPillText.Foreground = GetBrush(_state.Phase == UiPhase.Blocked ? "WarnBrush" : "MutedBrush");
+            TargetPillText.ToolTip = null;
+            return;
+        }
+
+        bool isFile = File.Exists(selected);
+        bool isDirectory = Directory.Exists(selected);
+        if (!isFile && !isDirectory)
+        {
+            TargetPillText.Text = ja ? "対象なし" : "Missing target";
+            TargetPillText.Foreground = GetBrush("WarnBrush");
+            TargetPillText.ToolTip = null;
+            IdleHeaderText.Text = ja ? "対象が見つかりません" : "Target not found";
+            IdleTargetLeafText.Visibility = Visibility.Collapsed;
+            IdleSubText.Text = ja ? "ファイルまたはフォルダーを選び直してください。" : "Select the file or folder again.";
+            return;
+        }
+
+        string leaf = SecurityPolicy.SanitizeText(
+            isFile ? Path.GetFileName(selected) : new DirectoryInfo(selected).Name,
+            256);
+        TargetPillIcon.Data = isFile ? FileIconGeometry : FolderIconGeometry;
+        TargetPillText.Text = leaf;
+        TargetPillText.Foreground = GetBrush("TextBrush");
+        TargetPillText.ToolTip = null;
+
+        if (_state.Phase == UiPhase.Ready)
+        {
+            IdleHeaderText.Text = isFile
+                ? (ja ? "ファイルの調査準備ができました" : "File ready for inspection")
+                : (ja ? "フォルダーの調査準備ができました" : "Folder ready for inspection");
+            IdleTargetLeafText.Text = leaf;
+            IdleTargetLeafText.ToolTip = null;
+            IdleTargetLeafText.Visibility = Visibility.Visible;
+            IdleSubText.Text = ja
+                ? "「調査開始」または F5 で静的調査を始めます。結果は安全保証ではなく確認優先度を示します。"
+                : "Choose Inspect or press F5 to run static inspection. Results prioritize review rather than guaranteeing safety.";
+        }
+    }
+
+    private void PopulateIdleScopeCards()
+    {
+        bool ja = IsJapanese;
+        (int enforced, int required, int reinfEnforced, int reinfTotal) = GetPostureCounts();
+
+        IdleInspectScopeList.ItemsSource = new ScopeRowItem[]
+        {
+            new(
+                ja ? "ハッシュ・形式・エントロピー" : "Digest, true format, and entropy",
+                ja ? "ファイル全体の SHA-256、実ファイル形式、拡張子偽装、先頭 8 MiB のエントロピーを計測します。"
+                   : "Whole-file SHA-256, true format detection, extension mismatch, and first-8-MiB entropy."),
+            new(
+                ja ? "上限付きの能力語走査" : "Bounded capability scanning",
+                ja ? "スクリプト・Windows PE・PDF 内の外部取得やプロセス操作などの能力語を上限内で抽出します。"
+                   : "Extracts script, Windows PE, and PDF capability patterns within strict byte budgets."),
+            new(
+                ja ? "オフライン署名と入手元" : "Offline signature and origin",
+                ja ? "Authenticode 署名のローカル検証、Zone.Identifier、入手元ホストを記録します。"
+                   : "Verifies Authenticode signatures offline and reads Zone.Identifier and source host metadata."),
+            new(
+                ja ? "書庫・ショートカット構造" : "Archive and shortcut structure",
+                ja ? "ZIP 内部・入れ子書庫・予算後の未確認件数、LNK ショートカットの起動先と引数を解析します。"
+                   : "Inspects ZIP layout, nested archives, unexamined tail counts, and LNK targets/arguments.")
+        };
+
+        string baselineText = ja
+            ? $"必須防御 {enforced.ToString(CultureInfo.InvariantCulture)}/{required.ToString(CultureInfo.InvariantCulture)}、追加防御 {reinfEnforced.ToString(CultureInfo.InvariantCulture)}/{reinfTotal.ToString(CultureInfo.InvariantCulture)} を OS とランタイムから検証済みです。"
+            : $"{enforced.ToString(CultureInfo.InvariantCulture)}/{required.ToString(CultureInfo.InvariantCulture)} required controls and {reinfEnforced.ToString(CultureInfo.InvariantCulture)}/{reinfTotal.ToString(CultureInfo.InvariantCulture)} platform reinforcements verified at launch.";
+
+        IdleBoundaryList.ItemsSource = new ScopeRowItem[]
+        {
+            new(
+                ja ? "対象の実行・変更は一切なし" : "Never executes or modifies targets",
+                ja ? "読み取り専用ハンドルで開くだけで、実行・展開・隔離・自動削除を行いません。"
+                   : "Opens targets read-only without executing, extracting, quarantining, or deleting files."),
+            new(
+                ja ? "完全オフライン・送信なし" : "Fully offline with zero upload",
+                ja ? "マネージド通信層を持たず、ファイルやハッシュの外部送信・自動照会を行いません。"
+                   : "Managed network transport is absent; no file or hash is ever uploaded or queried automatically."),
+            new(
+                ja ? "パケット取得・メモリ読取なし" : "No packet capture or memory reads",
+                ja ? "通信監視や他プロセスへのアクセスは行わず、選択した静的ファイルのみを扱います。"
+                   : "Does not inspect network traffic or other processes; scope is limited to selected files."),
+            new(
+                ja ? "プロセス防御境界" : "Verified process hardening",
+                baselineText)
+        };
+    }
+
+    private void UpdateSecurityPostureDisplays()
+    {
+        bool ja = IsJapanese;
+        (int enforced, int required, int reinfEnforced, int reinfTotal) = GetPostureCounts();
+        string shortCount = $"{enforced.ToString(CultureInfo.InvariantCulture)}/{required.ToString(CultureInfo.InvariantCulture)} +{reinfEnforced.ToString(CultureInfo.InvariantCulture)}";
+
+        IdleSecurityBadgeText.Text = ja ? $"防御 {shortCount}" : $"Baseline {shortCount}";
+        string profile = _result is not null && !String.IsNullOrWhiteSpace(_result.SecurityProfile)
+            ? _result.SecurityProfile
+            : SecurityPosture.ProfileId;
+        string postureDetail = ja
+            ? $"必須防御 {enforced.ToString(CultureInfo.InvariantCulture)}/{required.ToString(CultureInfo.InvariantCulture)} · OS 追加防御 {reinfEnforced.ToString(CultureInfo.InvariantCulture)}/{reinfTotal.ToString(CultureInfo.InvariantCulture)}（{profile}）\n非実行・完全オフライン・外部通信なしで動作しています。"
+            : $"Required controls {enforced.ToString(CultureInfo.InvariantCulture)}/{required.ToString(CultureInfo.InvariantCulture)} · OS reinforcements {reinfEnforced.ToString(CultureInfo.InvariantCulture)}/{reinfTotal.ToString(CultureInfo.InvariantCulture)} ({profile})\nOperating read-only and fully offline without network transport.";
+
+        DrawerPostureTitleText.Text = ja ? $"セキュリティ基準（{profile}）" : $"Security baseline ({profile})";
+        DrawerPostureBodyText.Text = postureDetail;
+        DrawerScopeTitleText.Text = ja ? "調査するもの・しないこと" : "Scope and boundaries";
+        DrawerScopeBodyText.Text = ja
+            ? "調査: SHA-256 / オフライン署名 / Zone・入手元 / 実形式・拡張子偽装 / 先頭 8 MiB エントロピー / 上限付き能力語 / ZIP・LNK 構造。\nしないこと: 対象実行・変更・隔離・アップロード・パケット取得・他プロセスメモリ読取。"
+            : "Inspects: SHA-256, offline signature, Zone/origin, true format & extension mismatch, first-8-MiB entropy, bounded capabilities, ZIP/LNK layout.\nNever: execute, modify, quarantine, upload, capture packets, or read other processes.";
+
+        Version version = typeof(MainWindow).Assembly.GetName().Version ?? new Version(0, 15, 0);
+        string productVersion = $"{version.Major.ToString(CultureInfo.InvariantCulture)}.{version.Minor.ToString(CultureInfo.InvariantCulture)}.{Math.Max(0, version.Build).ToString(CultureInfo.InvariantCulture)}";
+        string chevron = PostureDrawer.Visibility == Visibility.Visible ? "▾" : "▴";
+        PostureToggleButton.Content = ja
+            ? $"完全オフライン · 防御 {shortCount} · v{productVersion} {chevron}"
+            : $"Fully offline · Baseline {shortCount} · v{productVersion} {chevron}";
+        string postureTip = ja ? "セキュリティ基準と調査範囲を表示／閉じる" : "Show or hide security baseline and inspection scope";
+        PostureToggleButton.ToolTip = postureTip;
+        AutomationProperties.SetName(PostureToggleButton, postureTip);
+    }
+
+    private (int Enforced, int Required, int ReinforcementsEnforced, int ReinforcementsTotal) GetPostureCounts()
+    {
+        if (_result is not null && _result.SecurityControlsRequired > 0)
+        {
+            return (
+                _result.SecurityControlsEnforced,
+                _result.SecurityControlsRequired,
+                _result.SecurityReinforcementsEnforced,
+                _result.SecurityReinforcementsAvailable);
+        }
+
+        SecurityPosture posture = WindowsProcessHardening.Current;
+        if (posture.RequiredCount > 0)
+        {
+            return (
+                posture.EnforcedCount,
+                posture.RequiredCount,
+                posture.ReinforcementEnforcedCount,
+                posture.ReinforcementCount);
+        }
+
+        return (0, 0, 0, 0);
+    }
+
+    private void PostureToggle_Click(object sender, RoutedEventArgs e)
+    {
+        PostureDrawer.Visibility = PostureDrawer.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        UpdateSecurityPostureDisplays();
+    }
+
+    private void ClosePostureDrawer_Click(object sender, RoutedEventArgs e)
+    {
+        PostureDrawer.Visibility = Visibility.Collapsed;
+        UpdateSecurityPostureDisplays();
+    }
+
+    private void ShowImportantNotice(string message, string bgKey, string fgKey)
+    {
+        ImportantNoticeBanner.Background = GetBrush(bgKey);
+        ImportantNoticeText.Foreground = GetBrush(fgKey);
+        ImportantNoticeText.Text = message;
+        ImportantNoticeBanner.Visibility = Visibility.Visible;
+        RaiseLiveRegionChanged(ImportantNoticeText);
+    }
+
+    private void DismissImportantNotice()
+    {
+        _showingLookupDisclosure = false;
+        ImportantNoticeBanner.Visibility = Visibility.Collapsed;
+    }
+
+    private void DismissNotice_Click(object sender, RoutedEventArgs e) => DismissImportantNotice();
+
+    private void SetStatusNotification(string message, string brushKey)
+    {
+        _lastStatusBrushKey = brushKey;
+        StatusNotificationText.Text = message;
+        StatusNotificationText.Foreground = GetBrush(_lastStatusBrushKey);
+        RaiseLiveRegionChanged(StatusNotificationText);
+    }
+
+    private static void RaiseLiveRegionChanged(UIElement element)
+    {
+        if (AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
+        {
+            UIElementAutomationPeer.FromElement(element)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        }
+    }
+
     private string DescribeScope(ScanResult result)
     {
         string aspects = DescribeLimits(result.Limits);
@@ -230,20 +1892,21 @@ public partial class MainWindow : Window
         {
             if (result.Limits == InspectionLimit.None)
             {
-                return IsJapanese ? "未確認の範囲があります" : "some scope remains unexamined";
+                return IsJapanese ? "未確認の範囲があります" : "Some scope remains unexamined";
             }
             return IsJapanese ? $"{aspects}が未確認です" : $"{aspects} not fully examined";
         }
 
-        string traversal = IsJapanese ? "探索が未完了です" : "the walk did not reach every file";
+        string traversal = IsJapanese ? "探索が未完了です" : "Directory walk did not reach every file";
         if (result.Limits == InspectionLimit.None) return traversal;
-        return IsJapanese ? $"{traversal}。{aspects}も未確認です" : $"{traversal}, and {aspects} was not fully examined";
+        return IsJapanese ? $"{traversal}。{aspects}も未確認です" : $"{traversal}; {aspects} not fully examined";
     }
 
-    /// <summary>Names which aspects fell short, so the word INCOMPLETE carries information rather than mood.</summary>
     private string DescribeLimits(InspectionLimit limits) => String.Join(
         IsJapanese ? "・" : ", ",
-        InspectionAspects.All.Where(aspect => (limits & aspect) != 0).Select(aspect => InspectionAspects.Describe(aspect, IsJapanese)));
+        InspectionAspects.All
+            .Where(aspect => (limits & aspect) != 0)
+            .Select(aspect => InspectionAspects.Describe(aspect, IsJapanese)));
 
     private string BuildVerdict(ScanResult result)
     {
@@ -252,18 +1915,18 @@ public partial class MainWindow : Window
             if (result.RiskScore >= RiskBands.High)
             {
                 return IsJapanese
-                    ? "強い危険指標があり、さらに未確認の範囲も残っています。対象を実行せず、既知の所見と未確認範囲の両方を扱ってください。"
-                    : "Strong risk indicators were found, and some content also remains unchecked. Do not run the target; address both the known findings and the unchecked scope.";
+                    ? "強い危険指標があり、さらに未確認の範囲も残っています。対象を実行せず、既知の所見と未確認範囲の両方を確認してください。"
+                    : "Strong risk indicators were found, and some content remains unchecked. Do not run the target; review both known findings and unchecked scope.";
             }
             if (result.RiskScore >= RiskBands.Review)
             {
                 return IsJapanese
                     ? "追加確認が必要な指標があり、さらに未確認の範囲も残っています。安全とは判断できません。"
-                    : "Review-level indicators were found, and some content also remains unchecked. Safety cannot be assessed.";
+                    : "Review-level indicators were found, and some content remains unchecked. Safety cannot be assessed.";
             }
             return IsJapanese
                 ? "調査範囲が不完全なため、安全性を評価できません。未確認の範囲を残したまま実行しないでください。"
-                : "The inspection is incomplete, so safety cannot be assessed. Do not run the target while any content remains unchecked.";
+                : "The inspection is incomplete, so safety cannot be assessed. Do not run the target while content remains unchecked.";
         }
         if (result.RiskScore >= RiskBands.High)
         {
@@ -282,554 +1945,26 @@ public partial class MainWindow : Window
             : "No obvious strong indicator was found. Static inspection alone cannot guarantee safety.";
     }
 
-    private void PopulateFindings(List<(FileAnalysis File, Indicator Indicator)> findings, bool incomplete)
+    private static (string Glyph, string FgKey, string BgKey) ClassifyAssessment(ScanResult result)
     {
-        FindingsPanel.Children.Clear();
-        if (findings.Count == 0)
-        {
-            FindingsPanel.Children.Add(incomplete
-                ? CreateFindingCard("watch", "INCOMPLETE", IsJapanese ? "未確認の範囲が残っているため、安全性を評価できません。" : "Some content remains unchecked, so safety cannot be assessed.")
-                : CreateFindingCard("good", IsJapanese ? "明白な指標なし" : "NO OBVIOUS INDICATOR", IsJapanese ? "静的調査の範囲では、優先警告はありません。" : "No priority warning was found within the static inspection scope."));
-            return;
-        }
-
-        foreach ((FileAnalysis file, Indicator indicator) in findings)
-        {
-            string message = IsJapanese ? indicator.Japanese : indicator.English;
-            FindingsPanel.Children.Add(CreateFindingCard(indicator.Severity, file.RelativePath, $"{message}  +{indicator.Score}", file));
-        }
+        if (result.RiskScore >= RiskBands.High) return ("▲", "DangerBrush", "DangerTintBrush");
+        if (result.RiskScore >= RiskBands.Review || result.IsPartial) return ("◆", "WarnBrush", "WarnTintBrush");
+        if (result.Files.Any(f => f.Indicators.Count > 0)) return ("●", "InfoBrush", "InfoTintBrush");
+        return ("✓", "GoodBrush", "GoodTintBrush");
     }
 
-    private UIElement CreateFindingCard(string severity, string title, string detail, FileAnalysis? file = null)
+    private static (string Glyph, string FgKey, string BgKey) ClassifyFileRisk(FileAnalysis file)
     {
-        Brush color = severity switch
-        {
-            "danger" => (Brush)FindResource("DangerBrush"),
-            "watch" => (Brush)FindResource("WarnBrush"),
-            "good" => (Brush)FindResource("GoodBrush"),
-            _ => (Brush)FindResource("InfoBrush")
-        };
-        var card = new Border
-        {
-            Background = new SolidColorBrush(Color.FromArgb(18, 255, 255, 255)),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(50, 255, 255, 255)),
-            BorderThickness = new Thickness(1),
-            Padding = new Thickness(10),
-            Margin = new Thickness(0, 0, 0, 8),
-            CornerRadius = new CornerRadius(2)
-        };
-        if (file is not null)
-        {
-            card.Tag = file;
-            card.Cursor = Cursors.Hand;
-            card.Focusable = true;
-            card.ToolTip = IsJapanese ? "クリックして該当ファイルを表示" : "Open the matching file";
-            card.MouseLeftButtonUp += FindingCard_MouseLeftButtonUp;
-            card.KeyDown += FindingCard_KeyDown;
-            card.GotKeyboardFocus += FindingCard_GotKeyboardFocus;
-            card.LostKeyboardFocus += FindingCard_LostKeyboardFocus;
-            AutomationProperties.SetName(card, $"{title}: {detail}");
-        }
-        var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.Children.Add(new Border { Background = color, CornerRadius = new CornerRadius(2) });
-        var stack = new StackPanel { Margin = new Thickness(10, 0, 0, 0) };
-        Grid.SetColumn(stack, 1);
-        stack.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = title });
-        stack.Children.Add(new TextBlock { Text = detail, Foreground = (Brush)FindResource("MutedBrush"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) });
-        foreach (TextBlock text in stack.Children) text.SetResourceReference(TextBlock.FontSizeProperty, "CaptionSize");
-        grid.Children.Add(stack);
-        card.Child = grid;
-        return card;
+        if (file.RiskScore >= RiskBands.High) return ("▲", "DangerBrush", "DangerTintBrush");
+        if (file.RiskScore >= RiskBands.Review) return ("◆", "WarnBrush", "WarnTintBrush");
+        if (file.Indicators.Count > 0) return ("●", "InfoBrush", "InfoTintBrush");
+        return ("✓", "GoodBrush", "GoodTintBrush");
     }
 
-    private void FindingCard_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
-    {
-        if (sender is Border card) OpenFindingFile(card);
-    }
-
-    private void FindingCard_KeyDown(object sender, KeyEventArgs e)
-    {
-        if (sender is not Border card || e.Key is not (Key.Enter or Key.Space)) return;
-        OpenFindingFile(card);
-        e.Handled = true;
-    }
-
-    private void FindingCard_GotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
-    {
-        if (sender is Border card) card.BorderBrush = (Brush)FindResource("AccentBrush");
-    }
-
-    private static void FindingCard_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
-    {
-        if (sender is Border card) card.BorderBrush = new SolidColorBrush(Color.FromArgb(50, 255, 255, 255));
-    }
-
-    private void OpenFindingFile(Border card)
-    {
-        if (card.Tag is not FileAnalysis file) return;
-        _fileRiskFilter = "ALL";
-        UpdateFilterButtons();
-        FileSearchBox.Clear();
-        ApplyFileFilter();
-        ShowPage(FilesPage, FilesNav);
-        FileGrid.SelectedItem = file;
-        FileGrid.ScrollIntoView(file);
-        FileGrid.Focus();
-    }
-
-    private void FileSearchBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyFileFilter();
-
-    private void ClearSearch_Click(object sender, RoutedEventArgs e)
-    {
-        FileSearchBox.Clear();
-        FileSearchBox.Focus();
-    }
-
-    private void FileFilter_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is not Button { CommandParameter: string filter }) return;
-        _fileRiskFilter = filter;
-        UpdateFilterButtons();
-        ApplyFileFilter();
-    }
-
-    private void ResetFileFilters()
-    {
-        _fileRiskFilter = "ALL";
-        UpdateFilterButtons();
-        if (!String.IsNullOrEmpty(FileSearchBox.Text))
-        {
-            FileSearchBox.Clear();
-        }
-        else
-        {
-            ApplyFileFilter();
-        }
-    }
-
-    private void UpdateFilterButtons()
-    {
-        foreach (Button button in new[] { AllFilterButton, HighFilterButton, ReviewFilterButton, LowFilterButton, ClearFilterButton })
-        {
-            button.Tag = Equals(button.CommandParameter, _fileRiskFilter) ? "active" : null;
-        }
-    }
-
-    private void ApplyFileFilter()
-    {
-        if (FileSearchBox is null || FileGrid is null || FileFilterCountText is null ||
-            FileSearchHintText is null || ClearSearchButton is null) return;
-
-        FileAnalysis? selected = FileGrid.SelectedItem as FileAnalysis;
-        List<FileAnalysis> visibleRows = FileViewQuery.Apply(_fileRows, _fileRiskFilter, FileSearchBox.Text);
-        FileGrid.ItemsSource = visibleRows;
-        FileFilterCountText.Text = $"{visibleRows.Count} / {_fileRows.Count}";
-        FileSearchHintText.Visibility = String.IsNullOrEmpty(FileSearchBox.Text) ? Visibility.Visible : Visibility.Collapsed;
-        ClearSearchButton.IsEnabled = !String.IsNullOrEmpty(FileSearchBox.Text);
-
-        if (selected is not null && visibleRows.Contains(selected))
-        {
-            FileGrid.SelectedItem = selected;
-        }
-        else if (visibleRows.Count > 0)
-        {
-            FileGrid.SelectedIndex = 0;
-        }
-        else
-        {
-            FileDetailText.Text = IsJapanese ? "条件に一致するファイルはありません。" : "No file matches the current filters.";
-            CopyHashButton.IsEnabled = false;
-            CopyLookupUrlButton.IsEnabled = false;
-        }
-    }
-
-    private void FileGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (FileGrid.SelectedItem is not FileAnalysis file)
-        {
-            CopyHashButton.IsEnabled = false;
-            CopyLookupUrlButton.IsEnabled = false;
-            return;
-        }
-
-        UpdateFileDetail(file);
-        CopyHashButton.IsEnabled = !String.IsNullOrWhiteSpace(file.Sha256);
-        CopyLookupUrlButton.IsEnabled = SecurityPolicy.TryBuildHashLookupUrl(file.Sha256, out _);
-    }
-
-    private void UpdateFileDetail(FileAnalysis file)
-    {
-        var details = new StringBuilder();
-        details.AppendLine(file.RelativePath);
-        details.AppendLine($"{(IsJapanese ? "種類" : "TYPE"),-10} {file.FileType}  |  {file.Architecture}");
-        details.AppendLine($"{(IsJapanese ? "サイズ" : "SIZE"),-10} {file.SizeText}");
-        details.AppendLine($"SHA-256    {file.Sha256}");
-        details.AppendLine($"{(IsJapanese ? "署名" : "SIGNATURE"),-10} {file.SignatureStatus}");
-        if (file.Signer != "—") details.AppendLine($"{(IsJapanese ? "署名者" : "SIGNER"),-10} {file.Signer}");
-        details.AppendLine($"{(IsJapanese ? "エントロピー" : "ENTROPY"),-10} {file.EntropyText}");
-        if (file.CapabilityScanApplicable)
-        {
-            details.AppendLine($"{(IsJapanese ? "内容走査" : "CONTENT"),-10} {FileAnalysis.FormatSize(file.CapabilityScannedBytes)} / {file.SizeText}");
-        }
-        if (file.ArchiveContentScanApplicable)
-        {
-            string coverage = file.ArchiveContentTotalKnown
-                ? $"{FileAnalysis.FormatSize(file.ArchiveContentScannedBytes)} / {FileAnalysis.FormatSize(file.ArchiveContentEligibleBytes)}"
-                : IsJapanese
-                    ? $"{FileAnalysis.FormatSize(file.ArchiveContentScannedBytes)} 走査 / 合計不明"
-                    : $"{FileAnalysis.FormatSize(file.ArchiveContentScannedBytes)} scanned / total unknown";
-            details.AppendLine($"{(IsJapanese ? "ZIP本文" : "ZIP BODY"),-10} {coverage}");
-        }
-        if (file.ArchiveBudgetTailEntryBodies > 0)
-        {
-            details.AppendLine($"{(IsJapanese ? "ZIP予算後" : "ZIP TAIL"),-10} " +
-                (IsJapanese
-                    ? $"未確認 {file.ArchiveBudgetTailEntryBodies}項目（アクティブ名 {file.ArchiveBudgetTailActiveEntries} / 書庫・イメージ名 {file.ArchiveBudgetTailContainerEntries}）"
-                    : $"{file.ArchiveBudgetTailEntryBodies} unexamined (active-named {file.ArchiveBudgetTailActiveEntries} / container-named {file.ArchiveBudgetTailContainerEntries})"));
-        }
-        if (file.NestedArchivesInspected > 0)
-        {
-            details.AppendLine($"{(IsJapanese ? "入れ子ZIP" : "NESTED ZIP"),-10} " +
-                (IsJapanese
-                    ? $"{file.NestedArchivesInspected}件 / {file.NestedArchiveEntriesInspected}項目 / 深さ{file.ArchiveMaxDepthInspected}"
-                    : $"{file.NestedArchivesInspected} archive(s) / {file.NestedArchiveEntriesInspected} entries / depth {file.ArchiveMaxDepthInspected}"));
-        }
-        if (file.ShortcutTarget != "—")
-        {
-            details.AppendLine($"{(IsJapanese ? "起動先" : "TARGET"),-10} {file.ShortcutTarget}");
-        }
-        if (file.ShortcutArguments != "—")
-        {
-            details.AppendLine($"{(IsJapanese ? "引数" : "ARGS"),-10} {file.ShortcutArguments}");
-        }
-        if (file.InspectionLimited)
-        {
-            details.AppendLine($"INCOMPLETE  {DescribeLimits(file.Limits)}");
-        }
-        details.AppendLine($"ZONE       {(file.InternetZone?.ToString() ?? "—")}  |  {(IsJapanese ? "入手元" : "SOURCE")} {file.SourceHost}");
-        if (file.ArchiveEntries > 0) details.AppendLine($"{(IsJapanese ? "書庫" : "ARCHIVE"),-10} {file.ArchiveEntries} {(IsJapanese ? "項目" : "entries")}");
-        if (file.ArchiveHasPrefix)
-        {
-            string prefix = file.ArchivePrefixBytes > 0 ? FileAnalysis.FormatSize(file.ArchivePrefixBytes) : (IsJapanese ? "あり" : "present");
-            details.AppendLine($"{(IsJapanese ? "前置き" : "PREFIX"),-10} {prefix}");
-        }
-        if (file.Indicators.Count > 0)
-        {
-            details.AppendLine();
-            foreach (Indicator indicator in file.Indicators.OrderByDescending(value => value.Score))
-            {
-                details.AppendLine($"[{indicator.Severity.ToUpperInvariant()} +{indicator.Score}] {(IsJapanese ? indicator.Japanese : indicator.English)}");
-            }
-        }
-        FileDetailText.Text = details.ToString();
-    }
-
-    private void CopyHash_Click(object sender, RoutedEventArgs e)
-    {
-        if (FileGrid.SelectedItem is FileAnalysis file && !String.IsNullOrWhiteSpace(file.Sha256))
-        {
-            CopyTextSafely(file.Sha256, IsJapanese ? "SHA-256をコピーしました" : "SHA-256 copied");
-        }
-    }
-
-    // Copying is deliberately as far as this goes: the product cannot open the URL, and the
-    // operator is told what opening it would disclose before they decide to.
-    private void CopyLookupUrl_Click(object sender, RoutedEventArgs e)
-    {
-        if (FileGrid.SelectedItem is FileAnalysis file && SecurityPolicy.TryBuildHashLookupUrl(file.Sha256, out string url))
-        {
-            // The process stops at the clipboard; the machine does not. Windows clipboard history keeps
-            // copied text and can sync it to the operator's Microsoft account, and this product cannot
-            // read that setting reliably, so it says so instead of implying the string stops here.
-            CopyTextSafely(url, IsJapanese
-                ? "照会URLをコピーしました — 開くとハッシュがVirusTotalに渡ります。クリップボード履歴が有効なら、この文字列もWindows側に残ります"
-                : "Lookup URL copied — opening it discloses the hash to VirusTotal, and Windows keeps a copy if clipboard history is on");
-        }
-    }
-
-    private void CopyReport_Click(object sender, RoutedEventArgs e)
-    {
-        if (_result is null) return;
-        CopyTextSafely(ReportBuilder.Build(_result, _language), IsJapanese ? "レポートをコピーしました" : "Report copied");
-    }
-
-    private void CopyTextSafely(string value, string successMessage)
-    {
-        try
-        {
-            Clipboard.SetText(value);
-            ProgressText.Text = successMessage;
-        }
-        catch (ExternalException)
-        {
-            ProgressText.Text = IsJapanese ? "クリップボードを使用できませんでした" : "The clipboard is currently unavailable";
-        }
-    }
-
-    private void SaveMarkdown_Click(object sender, RoutedEventArgs e)
-    {
-        if (_result is null) return;
-        var dialog = new SaveFileDialog
-        {
-            Title = IsJapanese ? "Markdownレポートを保存" : "Save Markdown report",
-            Filter = "Markdown (*.md)|*.md",
-            FileName = $"pc-black-box-{DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}.md",
-            AddExtension = true
-        };
-        if (dialog.ShowDialog(this) == true)
-        {
-            try
-            {
-                SafeReportWriter.Write(dialog.FileName, ReportBuilder.Build(_result, _language), _result, ".md", allowOverwrite: true);
-                ProgressText.Text = IsJapanese ? "Markdownレポートを保存しました" : "Markdown report saved";
-            }
-            catch
-            {
-                ProgressText.Text = IsJapanese ? "安全上の理由で保存できませんでした" : "The report could not be saved safely";
-            }
-        }
-    }
-
-    private void SaveJson_Click(object sender, RoutedEventArgs e)
-    {
-        if (_result is null) return;
-        var dialog = new SaveFileDialog
-        {
-            Title = IsJapanese ? "JSONレポートを保存" : "Save JSON report",
-            Filter = "JSON (*.json)|*.json",
-            FileName = $"pc-black-box-{DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}.json",
-            AddExtension = true
-        };
-        if (dialog.ShowDialog(this) == true)
-        {
-            try
-            {
-                SafeReportWriter.Write(dialog.FileName, ReportBuilder.BuildJson(_result, _language), _result, ".json", allowOverwrite: true);
-                ProgressText.Text = IsJapanese ? "JSONレポートを保存しました" : "JSON report saved";
-            }
-            catch
-            {
-                ProgressText.Text = IsJapanese ? "安全上の理由で保存できませんでした" : "The report could not be saved safely";
-            }
-        }
-    }
-
-    private void Window_DragOver(object sender, DragEventArgs e)
-    {
-        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
-        e.Handled = true;
-    }
-
-    private void Window_Drop(object sender, DragEventArgs e)
-    {
-        if (e.Data.GetData(DataFormats.FileDrop) is string[] paths && paths.Length == 1)
-        {
-            SelectTarget(paths[0]);
-        }
-        else
-        {
-            ProgressText.Text = IsJapanese ? "一度に選べる対象は1つだけです。" : "Select exactly one target at a time.";
-        }
-    }
-
-    private void OverviewNav_Click(object sender, RoutedEventArgs e) => ShowPage(OverviewPage, OverviewNav);
-    private void FilesNav_Click(object sender, RoutedEventArgs e) => ShowPage(FilesPage, FilesNav);
-    private void ReportNav_Click(object sender, RoutedEventArgs e) => ShowPage(ReportPage, ReportNav);
-
-    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
-    {
-        ModifierKeys modifiers = Keyboard.Modifiers;
-        bool control = (modifiers & ModifierKeys.Control) != 0;
-        bool shift = (modifiers & ModifierKeys.Shift) != 0;
-
-        if (control && e.Key == Key.O && !_isBusy)
-        {
-            if (shift) SelectFolder_Click(this, new RoutedEventArgs());
-            else SelectFile_Click(this, new RoutedEventArgs());
-            e.Handled = true;
-        }
-        else if (control && e.Key == Key.F)
-        {
-            ShowPage(FilesPage, FilesNav);
-            FileSearchBox.Focus();
-            FileSearchBox.SelectAll();
-            e.Handled = true;
-        }
-        else if ((e.Key == Key.F5 || (control && e.Key == Key.Enter)) && InspectButton.IsEnabled)
-        {
-            Inspect_Click(this, new RoutedEventArgs());
-            e.Handled = true;
-        }
-        else if (e.Key == Key.Escape && _isBusy)
-        {
-            _scanCancellation?.Cancel();
-            e.Handled = true;
-        }
-        else if (control && (e.Key == Key.D1 || e.Key == Key.NumPad1))
-        {
-            ShowPage(OverviewPage, OverviewNav);
-            e.Handled = true;
-        }
-        else if (control && (e.Key == Key.D2 || e.Key == Key.NumPad2))
-        {
-            ShowPage(FilesPage, FilesNav);
-            e.Handled = true;
-        }
-        else if (control && (e.Key == Key.D3 || e.Key == Key.NumPad3))
-        {
-            ShowPage(ReportPage, ReportNav);
-            e.Handled = true;
-        }
-        else if ((modifiers & ModifierKeys.Alt) != 0 && e.Key == Key.L)
-        {
-            Language_Click(this, new RoutedEventArgs());
-            e.Handled = true;
-        }
-    }
-
-    private void ShowPage(UIElement page, Button nav)
-    {
-        OverviewPage.Visibility = Visibility.Collapsed;
-        FilesPage.Visibility = Visibility.Collapsed;
-        ReportPage.Visibility = Visibility.Collapsed;
-        OverviewNav.Tag = null;
-        FilesNav.Tag = null;
-        ReportNav.Tag = null;
-        page.Visibility = Visibility.Visible;
-        nav.Tag = "active";
-    }
-
-    private void Language_Click(object sender, RoutedEventArgs e)
-    {
-        _language = IsJapanese ? "en" : "ja";
-        SettingsStore.Save(new AppSettings(_language, _textSize));
-        ApplyLanguage();
-        if (_result is not null) ShowResult(_result);
-    }
-
-    private void TextSize_Click(object sender, RoutedEventArgs e)
-    {
-        _textSize = _textSize == TextSize.Smallest ? TextSize.Standard : _textSize + 1;
-        SettingsStore.Save(new AppSettings(_language, _textSize));
-        ApplyTextSize();
-        UpdateTextSizeButton();
-    }
-
-    /// <summary>
-    /// App.xaml holds the standard sizes. The smaller steps are subtracted from them and placed in the
-    /// window's own resources, which the window's text looks in first.
-    /// </summary>
-    private void ApplyTextSize()
-    {
-        int step = (int)_textSize;
-        foreach ((string key, int perStep) in new[] { ("CaptionSize", 1), ("BodySize", 1), ("TitleSize", 2), ("WrappedLineHeight", 2) })
-        {
-            Resources[key] = (double)Application.Current.FindResource(key) - (step * perStep);
-        }
-    }
-
-    private void UpdateTextSizeButton()
-    {
-        TextSizeButton.Content = _textSize switch
-        {
-            TextSize.Standard => IsJapanese ? "文字: 標準" : "TEXT: STANDARD",
-            TextSize.Small => IsJapanese ? "文字: 小" : "TEXT: SMALL",
-            _ => IsJapanese ? "文字: 最小" : "TEXT: SMALLEST"
-        };
-        TextSizeButton.ToolTip = IsJapanese ? "文字の大きさを切り替え（標準 / 小 / 最小）" : "Change the text size (standard / small / smallest)";
-    }
-
-    private void ApplyLanguage()
-    {
-        bool ja = IsJapanese;
-        UpdateTextSizeButton();
-        SecurityPosture posture = WindowsProcessHardening.Current;
-        string postureCount = $"{posture.EnforcedCount}/{posture.RequiredCount}";
-        string reinforcementCount = $"{posture.ReinforcementEnforcedCount}/{posture.ReinforcementCount}";
-        ReadOnlyBadgeText.Text = ja ? "読み取り専用" : "READ ONLY";
-        OverviewNav.Content = ja ? "概要" : "OVERVIEW";
-        FilesNav.Content = ja ? "ファイル" : "FILES";
-        ReportNav.Content = ja ? "レポート" : "REPORT";
-        AllFilterButton.Content = ja ? "すべて" : "ALL";
-        HighFilterButton.Content = ja ? "高" : "HIGH";
-        ReviewFilterButton.Content = ja ? "確認" : "REVIEW";
-        LowFilterButton.Content = ja ? "低" : "LOW";
-        ClearFilterButton.Content = ja ? "所見なし" : "CLEAR";
-        FileSearchHintText.Text = ja ? "ファイル名・種類・署名を検索" : "Search file, type, signature, or finding";
-        FileSearchBox.ToolTip = ja ? "ファイル名、種類、署名、署名者、所見を検索" : "Search file name, type, signature, signer, or finding";
-        ClearSearchButton.ToolTip = ja ? "検索をクリア" : "Clear search";
-        SelectFileButton.Content = ja ? "ファイルを選ぶ" : "SELECT FILE";
-        SelectFolderButton.Content = ja ? "フォルダーを選ぶ" : "SELECT FOLDER";
-        InspectButton.Content = ja ? "調査開始" : "INSPECT";
-        CancelButton.Content = ja ? "停止" : "CANCEL";
-        RiskLabel.Text = ja ? "リスク" : "RISK";
-        FilesLabel.Text = ja ? "ファイル" : "FILES";
-        ActiveLabel.Text = ja ? "実行要素" : "ACTIVE";
-        SignedLabel.Text = ja ? "署名有効" : "SIGNED";
-        TimeLabel.Text = ja ? "時間" : "TIME";
-        FindingsTitleText.Text = ja ? "主な所見" : "KEY FINDINGS";
-        ScopeTitleText.Text = ja ? "調査するもの" : "INSPECTION SCOPE";
-        ScopeBodyText.Text = ja
-            ? $"ファイル全体のSHA-256 / 明示的な上限内でのスクリプト・PE・PDF能力語 / オフライン署名確認 / 安定ファイルID / Internet Zone / 実ファイル形式 / 拡張子偽装 / 先頭8MiBのエントロピー / ZIP内部構造\n\nセキュリティ基準 {postureCount} をOSとランタイムから確認済み。この環境で有効な追加防御は {reinforcementCount} 件です。実行・アップロード・外部照会・パケット取得・メモリ読取は行いません。"
-            : $"Whole-file SHA-256 / bounded capability-pattern scanning for scripts, PE, and PDF / offline signature verification / stable file identity / Internet Zone / true file format / extension mismatch / first-8-MiB entropy / ZIP structure\n\nSecurity baseline {postureCount} is verified through OS and runtime checks. {reinforcementCount} platform reinforcements are active on this system. No execution, upload, external lookup, packet capture, or memory read.";
-        CopyHashButton.Content = ja ? "SHA-256をコピー" : "COPY SHA-256";
-        CopyLookupUrlButton.Content = ja ? "照会URLをコピー" : "COPY LOOKUP URL";
-        ReportTitleText.Text = ja ? "匿名化された調査レポート" : "SANITIZED INSPECTION REPORT";
-        CopyReportButton.Content = ja ? "コピー" : "COPY";
-        SaveMarkdownButton.Content = ja ? "Markdown保存" : "SAVE MARKDOWN";
-        SaveJsonButton.Content = ja ? "JSON保存" : "SAVE JSON";
-        PrivacyFooterText.Text = ja
-            ? $"完全オフライン • 防御 {postureCount} +{posture.ReinforcementEnforcedCount} • アップロードなし"
-            : $"FULLY OFFLINE • BASELINE {postureCount} +{posture.ReinforcementEnforcedCount} • NO UPLOAD";
-        ShortcutFooterText.Text = ja ? "CTRL+O ファイル • CTRL+F 検索 • F5 調査" : "CTRL+O FILE • CTRL+F FIND • F5 INSPECT";
-        Version version = typeof(MainWindow).Assembly.GetName().Version ?? new Version(0, 0, 0);
-        string productVersion = $"{version.Major}.{version.Minor}.{Math.Max(0, version.Build)}";
-        VersionText.Text = ja ? $"v{productVersion} • 安全境界" : $"v{productVersion} • TRUST BOUNDARY";
-
-        if (FileGrid.SelectedItem is FileAnalysis selectedFile)
-        {
-            UpdateFileDetail(selectedFile);
-        }
-
-        if (_selectedPath is null)
-        {
-            TargetHeaderText.Text = ja ? "調査対象をドロップ" : "DROP A TARGET TO INSPECT";
-            TargetPathText.Text = ja ? "ファイルまたはフォルダーを選択してください" : "Select a file or folder";
-            ProgressText.Text = ja ? "待機中 — 対象は実行しません" : "Idle — the target will not be executed";
-            VerdictText.Text = ja ? "対象を選択すると、根拠とともに評価します。" : "Select a target to receive an evidence-based assessment.";
-            ReportPreviewText.Text = ja ? "調査完了後にレポートが表示されます。" : "The report will appear after inspection.";
-            FileDetailText.Text = ja ? "ファイルを選択すると詳細を表示します。" : "Select a file to view details.";
-        }
-        else
-        {
-            bool isFile = File.Exists(_selectedPath);
-            bool isDirectory = Directory.Exists(_selectedPath);
-            if (!isFile && !isDirectory)
-            {
-                TargetHeaderText.Text = ja ? "対象が見つかりません" : "TARGET NOT FOUND";
-                TargetPathText.Text = ja ? "選び直してください" : "Select the target again";
-            }
-            else
-            {
-                TargetHeaderText.Text = isFile
-                    ? (ja ? "ファイルを調査します" : "FILE READY FOR INSPECTION")
-                    : (ja ? "フォルダーを調査します" : "FOLDER READY FOR INSPECTION");
-                string targetName = isFile ? Path.GetFileName(_selectedPath) : new DirectoryInfo(_selectedPath).Name;
-                TargetPathText.Text = SecurityPolicy.SanitizeText(targetName, 512);
-            }
-            TargetPathText.ToolTip = null;
-        }
-    }
-
-    private Brush RiskBrush(int score) => score >= RiskBands.High ? (Brush)FindResource("DangerBrush") : score >= RiskBands.Review ? (Brush)FindResource("WarnBrush") : (Brush)FindResource("GoodBrush");
-
-    private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        if (e.LeftButton == MouseButtonState.Pressed) DragMove();
-    }
+    private Brush GetBrush(string key) => (Brush)FindResource(key);
 
     private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+    private void Maximize_Click(object sender, RoutedEventArgs e) =>
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 }

@@ -2,8 +2,13 @@
 
 ## Unreleased
 
-- Added a text-size button beside `JA / EN` with three steps: standard, small, and smallest. It starts at small, applies at once, and is kept in `settings.json` with the language. A missing or unknown value falls back to small.
-- Restyled the window after Fluent 2 and wrote its rules down in `DESIGN.md`. This fixes the risk value that was cut off in a small window, the white text on the yellow button, the white scroll bars, and table cells that did not line up with their headers. Rows in the file list are taller, so fewer fit on screen.
+- Redesigned the WPF window from the ground up as a Fluent 2 + Carbon forensic workbench while preserving the offline, read-only, zero-added-dependency security boundary:
+  - Replaced the color palette with a single-responsibility scheme (`PrimaryKeyBrush` for at most one primary button per view, `#FACD00` reserved for brand mark, active tab needle, focus rings, and scan progress) where every text/status token exceeds WCAG 2.2 4.5:1 on all surfaces (including selected rows) and interactive borders exceed 3.0:1, verified automatically by the self-test.
+  - Added a 5-aspect inspection completeness meter (walk, digest, content, signature, structure), a single-file fast-path SHA-256 action bar on Overview, an adaptive `>= 1200px` 2-pane workbench (right telemetry + highest-risk spotlight card on Overview; side-by-side table with `SHA-256` column + resizable `GridSplitter` inspector on Files), and a global status bar with a clickable security-posture drawer.
+  - Added an `INCOMPLETE` file filter, localized Japanese signature and severity labels, an assertive full-width disclosure banner for VirusTotal lookup-URL and error notices, and a Report Markdown/JSON preview toggle with word-wrap and in-context `Ctrl+F` search.
+  - Adopted `WindowChrome` with safe DWM dark-frame/rounded-corner styling (Windows 10 fallback) and `PerMonitorV2` DPI awareness in `app.manifest`.
+  - Extracted explicit `UiSessionState` / shortcut resolution (`Alt+L` fixed via `Key.System`, hierarchical `Esc`, language-switch state preservation), replaced misleading `"匿名化"` report heading copy with `"環境パス除外済み"`, and expanded the headless self-test with 9 UI contract checks.
+- Added a text-size button beside the language switcher with three steps: standard, small, and smallest. It starts at small, applies at once, and is kept in `settings.json` with the language. A missing or unknown value falls back to small.
 
 ## 0.15.0-preview.1 — 2026-12-03
 

@@ -16,6 +16,11 @@ internal static class FileViewQuery
         {
             query = query.Where(file => file.RiskCode == riskFilter);
         }
+        else if (riskFilter == "INCOMPLETE")
+        {
+            query = query.Where(file => file.InspectionLimited);
+        }
+
         return query.ToList();
     }
 
