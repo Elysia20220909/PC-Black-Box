@@ -287,15 +287,15 @@ internal static partial class ProductSelfTest
     /// checked at startup instead: a refused process exits before the self-test can run.
     /// </summary>
     private static bool TestRuntimePatchFloor() =>
-        RuntimePatchFloor.Minimum == new System.Version(10, 0, 15) &&
+        RuntimePatchFloor.Minimum == new System.Version(10, 0, 16) &&
         RuntimePatchFloor.IsRefused(new System.Version(10, 0, 0)) &&
-        RuntimePatchFloor.IsRefused(new System.Version(10, 0, 14)) &&
+        RuntimePatchFloor.IsRefused(new System.Version(10, 0, 15)) &&
         RuntimePatchFloor.IsRefused(new System.Version(9, 0, 99)) &&
         RuntimePatchFloor.IsRefused(new System.Version(11, 0, 0)) &&
-        RuntimePatchFloor.IsRefused(new System.Version(11, 0, 15)) &&
-        !RuntimePatchFloor.IsRefused(new System.Version(10, 0, 15)) &&
-        !RuntimePatchFloor.IsRefused(new System.Version(10, 0, 15, 0)) &&
+        RuntimePatchFloor.IsRefused(new System.Version(11, 0, 16)) &&
         !RuntimePatchFloor.IsRefused(new System.Version(10, 0, 16)) &&
+        !RuntimePatchFloor.IsRefused(new System.Version(10, 0, 16, 0)) &&
+        !RuntimePatchFloor.IsRefused(new System.Version(10, 0, 17)) &&
         !RuntimePatchFloor.IsRefused(new System.Version(10, 1, 0));
 
     /// <summary>The refusal names both versions in either language, and its machine-readable line stays fixed.</summary>
@@ -307,17 +307,17 @@ internal static partial class ProductSelfTest
         var otherMajor = new System.Version(11, 0, 0);
         string englishMajor = RuntimePatchFloor.BuildRefusalMessage(otherMajor, japanese: false);
         string japaneseMajor = RuntimePatchFloor.BuildRefusalMessage(otherMajor, japanese: true);
-        return english.Contains("10.0.3", StringComparison.Ordinal) && english.Contains("10.0.15", StringComparison.Ordinal) &&
-            japanese.Contains("10.0.3", StringComparison.Ordinal) && japanese.Contains("10.0.15", StringComparison.Ordinal) &&
+        return english.Contains("10.0.3", StringComparison.Ordinal) && english.Contains("10.0.16", StringComparison.Ordinal) &&
+            japanese.Contains("10.0.3", StringComparison.Ordinal) && japanese.Contains("10.0.16", StringComparison.Ordinal) &&
             japanese.Contains("更新", StringComparison.Ordinal) &&
             !english.Contains("DOTNET_ROLL_FORWARD", StringComparison.Ordinal) &&
             !japanese.Contains("DOTNET_ROLL_FORWARD", StringComparison.Ordinal) &&
-            englishMajor.Contains("11.0.0", StringComparison.Ordinal) && englishMajor.Contains("10.0.15", StringComparison.Ordinal) &&
-            japaneseMajor.Contains("11.0.0", StringComparison.Ordinal) && japaneseMajor.Contains("10.0.15", StringComparison.Ordinal) &&
+            englishMajor.Contains("11.0.0", StringComparison.Ordinal) && englishMajor.Contains("10.0.16", StringComparison.Ordinal) &&
+            japaneseMajor.Contains("11.0.0", StringComparison.Ordinal) && japaneseMajor.Contains("10.0.16", StringComparison.Ordinal) &&
             englishMajor.Contains("DOTNET_ROLL_FORWARD", StringComparison.Ordinal) &&
             japaneseMajor.Contains("DOTNET_ROLL_FORWARD", StringComparison.Ordinal) &&
             RuntimePatchFloor.SafeRefusalLine(old).Equals(
-                "PC_BLACK_BOX_RUNTIME_FLOOR version=10.0.3 minimum=10.0.15 refusing=true", StringComparison.Ordinal);
+                "PC_BLACK_BOX_RUNTIME_FLOOR version=10.0.3 minimum=10.0.16 refusing=true", StringComparison.Ordinal);
     }
 
     /// <summary>Locks the documented score bands and the clamp that keeps a score inside 0–100.</summary>

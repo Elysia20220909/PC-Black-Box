@@ -14,7 +14,7 @@
 ### 必要な環境
 
 - [.NET 10がサポートするWindows](https://learn.microsoft.com/ja-jp/dotnet/core/install/windows#supported-versions)のx64環境。Windows 10は対象のLTSC / Enterprise版に限られます。
-- [x64版 .NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) の10.0.15以降の10.0.x。ZIPにはランタイムを含みません。この版は、選ばれた .NET が10.0.15未満または別のメジャー版なら、ファイルの検査前に終了します。
+- [x64版 .NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) の10.0.16以降の10.0.x。ZIPにはランタイムを含みません。この版は、選ばれた .NET が10.0.16未満または別のメジャー版なら、ファイルの検査前に終了します。
 - 通常権限で起動します。管理者としての起動は拒否されます。
 
 ### 起動の前に
@@ -38,7 +38,7 @@ This file is the readme bundled in `PC-Black-Box-v{{VERSION}}-win-x64.zip`. The 
 ### Requirements
 
 - An x64 edition of [Windows supported by .NET 10](https://learn.microsoft.com/en-us/dotnet/core/install/windows#supported-versions). Windows 10 support is limited to the listed LTSC / Enterprise releases.
-- The [x64 .NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0), version 10.0.15 or later in the 10.0.x series. The ZIP does not include the runtime. This version exits before inspecting any files if the selected .NET runtime is below 10.0.15 or belongs to another major version.
+- The [x64 .NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0), version 10.0.16 or later in the 10.0.x series. The ZIP does not include the runtime. This version exits before inspecting any files if the selected .NET runtime is below 10.0.16 or belongs to another major version.
 - Run the application as a standard user. Elevated startup is refused.
 
 ### Before starting
