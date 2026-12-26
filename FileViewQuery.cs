@@ -16,6 +16,11 @@ internal static class FileViewQuery
         {
             query = query.Where(file => file.RiskCode == riskFilter);
         }
+        else if (riskFilter == "INCOMPLETE")
+        {
+            query = query.Where(file => file.InspectionLimited);
+        }
+
         return query.ToList();
     }
 
@@ -25,6 +30,8 @@ internal static class FileViewQuery
         return Contains(file.RelativePath, search) ||
                Contains(file.FileType, search) ||
                Contains(file.SignatureStatus, search) ||
+               Contains(UiFormatters.LocalizeSignatureStatus(file.SignatureStatus, japanese: true), search) ||
+               Contains(UiFormatters.LocalizeSignatureStatus(file.SignatureStatus, japanese: false), search) ||
                Contains(file.Signer, search) ||
                Contains(file.SourceHost, search) ||
                file.Indicators.Any(indicator =>
