@@ -1,6 +1,6 @@
 # DESIGN.md — PC Black Box の画面の決まり
 
-画面を変えるときの正典です。色・文字・余白の実際の値は [App.xaml](App.xaml) にあり、ここには
+画面を変えるときの正典です。色と文字の実際の値は [App.xaml](App.xaml) にあり、ここには
 **何のための値か**と**使い方**を書きます。値を変えるときは、両方を同じコミットで直してください。
 
 ## 1. 土台は Fluent 2
@@ -24,6 +24,7 @@ Microsoft の [Fluent 2](https://fluent2.microsoft.design/) を手本にしま�
 | 線 | `BorderBrush` / `BorderStrongBrush` | 区切り、ボタンと入力欄の枠 / ファイルを落とす枠、カーソルを載せた入力欄、スクロールバー |
 | 文字 | `TextBrush` / `MutedBrush` | 本文と値 / 見出しラベルと補足 |
 | 強調 | `AccentBrush`（文字は `OnAccentBrush`） | 主ボタン、今いるページ、進捗 |
+| 操作の反応 | `HoverBrush` / `PressedBrush` | カーソルを載せた / 押した部品に薄く重ねる |
 | 状態 | `GoodBrush` `WarnBrush` `DangerBrush` `InfoBrush` | 検査や保護の結果だけ。飾りには使わない |
 
 - XAML に色の値を直接書かず、必ずキーで参照します。
@@ -93,6 +94,7 @@ Microsoft の [Fluent 2](https://fluent2.microsoft.design/) を手本にしま�
 | --- | --- |
 | `MainWindow.xaml.cs` の `CreateFindingCard` | 所見カードの色・丸み・余白を、コードに直接書いている |
 | 英語の表示文字列 | 見出しやボタンがすべて大文字。Fluent は文頭だけ大文字にする |
+| `ToolTip` の文字 | Windows の大きさで出るため、文字の大きさの設定には連動しない見込み（未確認） |
 | 記号だけのボタンの読み上げ名 | 日本語の表示でも英語（`Minimize`、`Close`、`Clear search`）。直すには `MainWindow.xaml.cs` の変更が要る |
 | リスクの値 | もっとも長い値では、縮んで補足より小さくなる。同じ値を「主な所見」の見出しに本文の大きさで出している |
 

@@ -209,7 +209,13 @@
                         </DataGrid.Resources>
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="RISK" Binding="{Binding RiskDisplay}" Width="78" />
-                            <DataGridTextColumn Header="FILE" Binding="{Binding RelativePath}" Width="*" />
+                            <DataGridTextColumn Header="FILE" Binding="{Binding RelativePath}" Width="*">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Margin" Value="2,0"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
                             <DataGridTextColumn Header="SIZE" Binding="{Binding SizeText}" Width="90" />
                             <DataGridTextColumn Header="TYPE" Binding="{Binding FileType}" Width="130" />
                             <DataGridTextColumn Header="SIGNATURE" Binding="{Binding SignatureStatus}" Width="105" />

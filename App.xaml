@@ -19,6 +19,9 @@
         <SolidColorBrush x:Key="OnAccentBrush" Color="#111318" />
         <!-- Accent: the primary action, the current page, progress -->
         <SolidColorBrush x:Key="AccentBrush" Color="#FACD00" />
+        <!-- Laid over a part, thinly, while the pointer is on it or it is pressed -->
+        <SolidColorBrush x:Key="HoverBrush" Color="White" />
+        <SolidColorBrush x:Key="PressedBrush" Color="Black" />
         <!-- Status: only for what an inspection or a safeguard reports -->
         <SolidColorBrush x:Key="GoodBrush" Color="#54D6A1" />
         <SolidColorBrush x:Key="WarnBrush" Color="#FFB454" />
@@ -104,7 +107,7 @@
                     <ControlTemplate TargetType="Button">
                         <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{StaticResource Corner}">
                             <Grid>
-                                <Border x:Name="Hover" Background="White" Opacity="0" CornerRadius="3" />
+                                <Border x:Name="Hover" Background="{StaticResource HoverBrush}" Opacity="0" CornerRadius="3" />
                                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}" />
                             </Grid>
                         </Border>
@@ -113,7 +116,7 @@
                                 <Setter TargetName="Hover" Property="Opacity" Value="0.12" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Hover" Property="Background" Value="Black" />
+                                <Setter TargetName="Hover" Property="Background" Value="{StaticResource PressedBrush}" />
                                 <Setter TargetName="Hover" Property="Opacity" Value="0.2" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
@@ -159,7 +162,7 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Grid Background="{TemplateBinding Background}">
-                            <Border x:Name="Hover" Background="White" Opacity="0" />
+                            <Border x:Name="Hover" Background="{StaticResource HoverBrush}" Opacity="0" />
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}" />
                             <Border x:Name="Current" Height="2" VerticalAlignment="Bottom" Background="{StaticResource AccentBrush}" Visibility="Collapsed" />
                         </Grid>
@@ -169,7 +172,7 @@
                                 <Setter TargetName="Hover" Property="Opacity" Value="0.08" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Hover" Property="Background" Value="Black" />
+                                <Setter TargetName="Hover" Property="Background" Value="{StaticResource PressedBrush}" />
                                 <Setter TargetName="Hover" Property="Opacity" Value="0.2" />
                             </Trigger>
                             <Trigger Property="Tag" Value="active">

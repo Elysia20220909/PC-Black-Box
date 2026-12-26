@@ -72,7 +72,7 @@ internal static partial class ProductSelfTest
                 {
                     var settings = new AppSettings(language, size);
                     SettingsStore.Save(directory, settings);
-                    if (SettingsStore.Load(directory) != settings) return false;
+                    if (SettingsStore.Load(directory) != settings || Directory.GetFiles(directory).Length != 1) return false;
                 }
             }
             return true;
@@ -92,6 +92,10 @@ internal static partial class ProductSelfTest
                 ("{\"language\":\"en\",\"textSize\":\"huge\"}", new AppSettings("en", TextSize.Small)),
                 ("{\"language\":\"en\",\"textSize\":0}", new AppSettings("en", TextSize.Small)),
                 ("{\"language\":\"en\",\"textSize\":\"-40\"}", new AppSettings("en", TextSize.Small)),
+                // Half of a surrogate pair is valid JSON but not valid text; it must not cost the language.
+                ("{\"language\":\"en\",\"textSize\":\"\\ud800\"}", new AppSettings("en", TextSize.Small)),
+                // Larger than the 4096 bytes that are read.
+                ("{\"language\":\"en\"}" + new string(' ', 4096), AppSettings.Default),
                 ("[]", AppSettings.Default),
                 ("not json", AppSettings.Default)
             })

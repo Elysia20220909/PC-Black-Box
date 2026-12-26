@@ -49,10 +49,14 @@ public static class SettingsStore
         }
     }
 
-    private static string? ReadText(JsonDocument document, string name) =>
-        document.RootElement.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+    private static string? ReadText(JsonDocument document, string name)
+    {
+        if (!document.RootElement.TryGetProperty(name, out JsonElement value) || value.ValueKind != JsonValueKind.String) return null;
+        try { return value.GetString(); }
+        catch (InvalidOperationException) { return null; } // An escape that is not valid text.
+    }
 
-    /// <summary>Writes every setting, so that changing one never drops another.</summary>
+    /// <summary>Writes every setting, since the file is replaced as a whole. The last window to save wins.</summary>
     internal static void Save(string directory, AppSettings settings)
     {
         string? temporaryPath = null;
