@@ -176,6 +176,7 @@ internal static partial class ProductSelfTest
             Require(TestUnderreportedArchiveEntryBodyIsStillScanned(CompressionLevel.Optimal), ref checks);
             Require(TestHonestDeflatedArchiveEntryIsComplete(), ref checks);
             Require(TestDeflate64ArchiveEntryStaysIncomplete(), ref checks);
+            CheckArchiveLayouts(ref checks);
             Require(TestPdfZipPolyglotInspectsBothFormats(), ref checks);
             Require(TestMalformedEmbeddedZipIsIncomplete(), ref checks);
             Require(TestHiddenNestedArchiveIsRecursivelyInspected(), ref checks);
