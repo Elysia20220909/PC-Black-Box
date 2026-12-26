@@ -1348,7 +1348,9 @@ public sealed class FileInspector
         {
             context.RecordNestedArchive(depth, source.Length);
         }
-        var layout = ArchiveLayout.Read(archiveStream, directory, archive.Entries, hasPrefix, context.ThrowIfTimeExpired);
+        // A prefix in front of the payload is reported on its own. Without one, it is the data before the first entry.
+        bool prefixInPayload = hasPrefix && prefixBytes == 0;
+        var layout = ArchiveLayout.Read(archiveStream, directory, archive.Entries, prefixInPayload, context.ThrowIfTimeExpired);
         ReportArchiveLayout(layout, analysis, topLevel ? null : logicalArchivePath);
         InspectZipEntries(archive, archiveStream, layout, analysis, context, depth, logicalArchivePath, topLevel);
     }

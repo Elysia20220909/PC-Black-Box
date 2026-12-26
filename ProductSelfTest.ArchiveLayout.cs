@@ -15,6 +15,7 @@ internal static partial class ProductSelfTest
     private const string UnlistedData = "archive-unlisted-data";
     private const int LocalFlags = 6;
     private const int LocalMethod = 8;
+    private const int LocalCrc = 14;
     private const int LocalSizes = 18;
     private const int LocalName = 30;
     private static readonly byte[] LayoutBody = Encoding.ASCII.GetBytes("harmless body");
@@ -25,9 +26,9 @@ internal static partial class ProductSelfTest
         int central = FindSignatureOffset(honest, 0x02014B50);
         byte[] Descriptor(int width, bool signed) =>
         [
-            .. signed ? Little(0x08074B50, 4) : [], .. Little(0, 4), .. Little(LayoutBody.Length, width), .. Little(LayoutBody.Length, width)
+            .. signed ? Little(0x08074B50, 4) : [], .. honest[LocalCrc..LocalSizes], .. Little(LayoutBody.Length, width), .. Little(LayoutBody.Length, width)
         ];
-        byte[] streamed = Patch(honest, (LocalFlags, 8, 2), (LocalSizes, 0, 8), (central + 8, 8, 2));
+        byte[] streamed = Patch(honest, (LocalFlags, 8, 2), (LocalCrc, 0, 4), (LocalSizes, 0, 8), (central + 8, 8, 2));
 
         Require(LayoutIs(honest), ref checks);
         Require(LayoutIs(CreateZipBytes("a.txt", LayoutBody, CompressionLevel.Optimal)), ref checks);
@@ -46,6 +47,7 @@ internal static partial class ProductSelfTest
         Require(LayoutIs(Patch(honest, (LocalSizes, 0, 8)), HeaderMismatch), ref checks);
         Require(LayoutIs(Patch(honest, (central + 20, 20, 4), (central + 24, 20, 4), (LocalSizes, 20, 4), (LocalSizes + 4, 20, 4)), HeaderMismatch, UnlistedData), ref checks);
         Require(LayoutIs(Patch(honest, (central + 42, honest.Length, 4)), HeaderMismatch, UnlistedData), ref checks);
+        Require(LayoutIs(Patch(honest, (LocalCrc, 0, 4)), HeaderMismatch), ref checks);
         Require(LayoutIs(Patch(honest, (LocalMethod, 8, 2)), HeaderMismatch), ref checks);
         Require(LayoutIs(Patch(honest, (LocalName, 'b', 1)), HeaderMismatch), ref checks);
         Require(LayoutIs(Patch(honest, (LocalFlags, 1, 2)), HeaderMismatch), ref checks);
@@ -67,8 +69,15 @@ internal static partial class ProductSelfTest
         Require(LayoutIs(InsertIntoZip(honest, central, LayoutBody), UnlistedData), ref checks);
         Require(LayoutIs(InsertIntoZip(honest, central, honest[..central]), UnlistedData), ref checks);
         Require(LayoutIs(Shift(honest, honest[..central]), UnlistedData), ref checks);
+        Require(LayoutIs([.. LayoutBody, .. Shift(honest, LayoutBody)], "archive-prefix", UnlistedData), ref checks);
         Require(LayoutIs(InsertIntoZip(streamed, central, [.. Descriptor(4, signed: true), .. LayoutBody]), UnlistedData), ref checks);
-        Require(LayoutIs(InsertIntoZip(streamed, central, LayoutBody[..12]), UnlistedData), ref checks);
+        Require(LayoutIs(streamed, HeaderMismatch), ref checks);
+        foreach ((int width, int wrongField) in ((int, int)[])[(4, 4), (4, 8), (4, 12), (8, 8), (8, 16)])
+        {
+            byte[] described = InsertIntoZip(streamed, central, Descriptor(width, signed: true));
+            Require(LayoutIs(Patch(described, (central + wrongField, 0, 4)), HeaderMismatch, UnlistedData), ref checks);
+        }
+        Require(LayoutIs(InsertIntoZip(streamed, central, LayoutBody[..12]), HeaderMismatch, UnlistedData), ref checks);
     }
 
     /// <summary>Expects exactly these layout findings. All but a traversal leave the result incomplete.</summary>

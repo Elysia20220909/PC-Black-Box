@@ -100,14 +100,16 @@ internal sealed class ArchiveLayout
         if (ReadUInt32(header, 0) != 0x04034B50 || compressed < 0 || compressed > limit - body) return -1;
 
         int flags = ReadUInt16(header, 6);
+        bool sizesFollowBody = (flags & SizesFollowBodyFlag) != 0;
+        long crc = ReadUInt32(header, 14);
         archive.ReadExactly(name);
         HeadersAgree &= name.SequenceEqual(listed.Name.Span) &&
                         flags == listed.Flags &&
-                        ReadUInt16(header, 8) == listed.Method;
+                        ReadUInt16(header, 8) == listed.Method &&
+                        (crc == listed.Entry.Crc32 || (sizesFollowBody && crc == 0));
 
         Span<byte> extra = buffer.AsSpan(0, extraLength);
         archive.ReadExactly(extra);
-        bool sizesFollowBody = (flags & SizesFollowBodyFlag) != 0;
         Span<long> sizes = [ReadUInt32(header, 22), ReadUInt32(header, 18)];
         HeadersAgree &= TryResolveZip64(extra, sizes) &&
                         ((sizes[0] == listed.Entry.Length && sizes[1] == compressed) ||
@@ -115,12 +117,15 @@ internal sealed class ArchiveLayout
         HeadersAgree &= AcceptAlternateName(extra, listed.Entry.FullName);
 
         long end = body + compressed;
-        return sizesFollowBody ? end + MeasureDescriptor(archive, end, limit, listed.Entry) : end;
+        if (!sizesFollowBody) return end;
+        int descriptor = MeasureDescriptor(archive, end, limit, listed.Entry);
+        HeadersAgree &= descriptor > 0;
+        return end + descriptor;
     }
 
     /// <summary>
-    /// Sizes that follow the body start behind a CRC, with or without a signature, and are 64 or 32 bits wide.
-    /// Bytes that do not repeat the listed sizes are no descriptor.
+    /// Sizes that follow the body start behind the CRC, with or without a signature, and are 64 or 32 bits wide.
+    /// Bytes that do not repeat the listed values are no descriptor.
     /// </summary>
     private static int MeasureDescriptor(Stream archive, long offset, long limit, ZipArchiveEntry entry)
     {
@@ -131,11 +136,11 @@ internal sealed class ArchiveLayout
         bool signed = bytes.Length >= 4 && ReadUInt32(bytes, 0) == 0x08074B50;
         for (int start = signed ? 8 : 4; start >= 4; start -= 4)
         {
+            if (bytes.Length < start + 8 || ReadUInt32(bytes, start - 4) != entry.Crc32) continue;
             if (bytes.Length >= start + 16 &&
                 BinaryPrimitives.ReadInt64LittleEndian(bytes[start..]) == entry.CompressedLength &&
                 BinaryPrimitives.ReadInt64LittleEndian(bytes[(start + 8)..]) == entry.Length) return start + 16;
-            if (bytes.Length >= start + 8 &&
-                ReadUInt32(bytes, start) == entry.CompressedLength &&
+            if (ReadUInt32(bytes, start) == entry.CompressedLength &&
                 ReadUInt32(bytes, start + 4) == entry.Length) return start + 8;
         }
         return 0;
