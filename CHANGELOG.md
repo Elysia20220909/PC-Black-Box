@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Added a text-size button beside `JA / EN` with three steps: standard, small, and smallest. It starts at small, applies at once, and is kept in `settings.json` with the language. A missing or unknown value falls back to small.
+- Restyled the window after Fluent 2 and wrote its rules down in `DESIGN.md`. This fixes the risk value that was cut off in a small window, the white text on the yellow button, the white scroll bars, and table cells that did not line up with their headers. Rows in the file list are taller, so fewer fit on screen.
+
 ## 0.15.0-preview.1 — 2026-12-03
 
 - Prepared 0.15.0-preview.1. It is the first preview that enforces the .NET 10.0.16 runtime floor, and the first built by the release workflow with the lock, pack, runtime-metadata, and reproducible-build gates. The build stays unsigned and framework-dependent.

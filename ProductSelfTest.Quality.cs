@@ -63,6 +63,45 @@ internal static partial class ProductSelfTest
         }
     }
 
+    private static bool TestSettingsKeepEveryChoice() =>
+        WithFixtureDirectory(directory =>
+        {
+            foreach (string language in new[] { "ja", "en" })
+            {
+                foreach (TextSize size in Enum.GetValues<TextSize>())
+                {
+                    var settings = new AppSettings(language, size);
+                    SettingsStore.Save(directory, settings);
+                    if (SettingsStore.Load(directory) != settings) return false;
+                }
+            }
+            return true;
+        });
+
+    private static bool TestSettingsRejectUnknownValues() =>
+        WithFixtureDirectory(directory =>
+        {
+            string path = Path.Combine(directory, "settings.json");
+            if (SettingsStore.Load(directory) != AppSettings.Default) return false;
+            foreach ((string json, AppSettings expected) in new[]
+            {
+                // Written before the text size existed.
+                ("{\"language\":\"en\"}", new AppSettings("en", TextSize.Small)),
+                ("{\"language\":\"fr\",\"textSize\":\"standard\"}", new AppSettings("ja", TextSize.Standard)),
+                // A name outside the list, a number, and a number as text must not become a size.
+                ("{\"language\":\"en\",\"textSize\":\"huge\"}", new AppSettings("en", TextSize.Small)),
+                ("{\"language\":\"en\",\"textSize\":0}", new AppSettings("en", TextSize.Small)),
+                ("{\"language\":\"en\",\"textSize\":\"-40\"}", new AppSettings("en", TextSize.Small)),
+                ("[]", AppSettings.Default),
+                ("not json", AppSettings.Default)
+            })
+            {
+                File.WriteAllText(path, json);
+                if (SettingsStore.Load(directory) != expected) return false;
+            }
+            return true;
+        });
+
     private static bool TestCommandLineModes() =>
         App.ParseCommandLineMode([]) == App.CommandLineMode.Window &&
         App.ParseCommandLineMode(["--SELF-TEST"]) == App.CommandLineMode.SelfTest &&

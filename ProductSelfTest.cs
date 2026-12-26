@@ -113,6 +113,8 @@ internal static partial class ProductSelfTest
             Require(TestRiskBandsMatchEveryCount(), ref checks);
             Require(TestReportFormattingIgnoresRegionalFormat(), ref checks);
             Require(TestCommandLineModes(), ref checks);
+            Require(TestSettingsKeepEveryChoice(), ref checks);
+            Require(TestSettingsRejectUnknownValues(), ref checks);
             Require(TestInternetZoneMetadataIsReadOrReported(), ref checks);
             Require(TestReportTargetNamesAreLocalLabels(), ref checks);
             Require(TestBatchReportPreservesEvidencePaths(), ref checks);

@@ -13,7 +13,7 @@ This page preserves the controls and technical description for main commit `2278
 - Use `REPORT` to preview the report, copy it, or save it as Markdown / JSON.
 - Press `Esc` to stop an inspection in progress.
 
-Use `JA / EN` to switch languages. The selected language is the only preference stored in `%LOCALAPPDATA%\PCBlackBox\settings.json`.
+Use `JA / EN` to switch languages, and `TEXT: SMALL` beside it to change the text size (standard, small, or smallest; it starts at small). These two are the only preferences stored in `%LOCALAPPDATA%\PCBlackBox\settings.json`.
 
 | Action | Key |
 |---|---|
