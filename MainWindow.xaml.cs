@@ -21,13 +21,15 @@ public partial class MainWindow : Window
     private string _fileRiskFilter = "ALL";
     private bool _isBusy;
     private string _language;
+    private TextSize _textSize;
 
     private bool IsJapanese => _language == "ja";
 
     public MainWindow()
     {
         InitializeComponent();
-        _language = SettingsStore.LoadLanguage();
+        (_language, _textSize) = SettingsStore.Load();
+        ApplyTextSize();
         ApplyLanguage();
         ShowPage(OverviewPage, OverviewNav);
     }
@@ -334,8 +336,9 @@ public partial class MainWindow : Window
         grid.Children.Add(new Border { Background = color, CornerRadius = new CornerRadius(2) });
         var stack = new StackPanel { Margin = new Thickness(10, 0, 0, 0) };
         Grid.SetColumn(stack, 1);
-        stack.Children.Add(new TextBlock { Text = title, FontSize = 10.5, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = title });
-        stack.Children.Add(new TextBlock { Text = detail, Foreground = (Brush)FindResource("MutedBrush"), FontSize = 10, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) });
+        stack.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = title });
+        stack.Children.Add(new TextBlock { Text = detail, Foreground = (Brush)FindResource("MutedBrush"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) });
+        foreach (TextBlock text in stack.Children) text.SetResourceReference(TextBlock.FontSizeProperty, "CaptionSize");
         grid.Children.Add(stack);
         card.Child = grid;
         return card;
@@ -701,14 +704,47 @@ public partial class MainWindow : Window
     private void Language_Click(object sender, RoutedEventArgs e)
     {
         _language = IsJapanese ? "en" : "ja";
-        SettingsStore.SaveLanguage(_language);
+        SettingsStore.Save(new AppSettings(_language, _textSize));
         ApplyLanguage();
         if (_result is not null) ShowResult(_result);
+    }
+
+    private void TextSize_Click(object sender, RoutedEventArgs e)
+    {
+        _textSize = _textSize == TextSize.Smallest ? TextSize.Standard : _textSize + 1;
+        SettingsStore.Save(new AppSettings(_language, _textSize));
+        ApplyTextSize();
+        UpdateTextSizeButton();
+    }
+
+    /// <summary>
+    /// App.xaml holds the standard sizes. The smaller steps are subtracted from them and placed in the
+    /// window's own resources, which the window's text looks in first.
+    /// </summary>
+    private void ApplyTextSize()
+    {
+        int step = (int)_textSize;
+        foreach ((string key, int perStep) in new[] { ("CaptionSize", 1), ("BodySize", 1), ("TitleSize", 2), ("WrappedLineHeight", 2) })
+        {
+            Resources[key] = (double)Application.Current.FindResource(key) - (step * perStep);
+        }
+    }
+
+    private void UpdateTextSizeButton()
+    {
+        TextSizeButton.Content = _textSize switch
+        {
+            TextSize.Standard => IsJapanese ? "文字: 標準" : "TEXT: STANDARD",
+            TextSize.Small => IsJapanese ? "文字: 小" : "TEXT: SMALL",
+            _ => IsJapanese ? "文字: 最小" : "TEXT: SMALLEST"
+        };
+        TextSizeButton.ToolTip = IsJapanese ? "文字の大きさを切り替え（標準 / 小 / 最小）" : "Change the text size (standard / small / smallest)";
     }
 
     private void ApplyLanguage()
     {
         bool ja = IsJapanese;
+        UpdateTextSizeButton();
         SecurityPosture posture = WindowsProcessHardening.Current;
         string postureCount = $"{posture.EnforcedCount}/{posture.RequiredCount}";
         string reinforcementCount = $"{posture.ReinforcementEnforcedCount}/{posture.ReinforcementCount}";
