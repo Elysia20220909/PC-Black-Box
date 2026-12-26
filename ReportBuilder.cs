@@ -7,6 +7,8 @@ namespace DestinyBlackBox;
 
 public static class ReportBuilder
 {
+    private static readonly JsonSerializerOptions IndentedJsonOptions = new() { WriteIndented = true };
+
     public static string Build(ScanResult result, string language)
     {
         bool ja = !language.Equals("en", StringComparison.OrdinalIgnoreCase);
@@ -16,7 +18,7 @@ public static class ReportBuilder
         builder.AppendLine($"- {(ja ? "対象" : "Target")}: `{Escape(ReportTargetName(result.TargetName))}`");
         builder.AppendLine(CultureInfo.InvariantCulture, $"- {(ja ? "開始" : "Started")}: {result.StartedAt:yyyy-MM-dd HH:mm:ss}");
         builder.AppendLine(CultureInfo.InvariantCulture, $"- {(ja ? "所要時間" : "Duration")}: {result.Duration.TotalSeconds:F1} s");
-        builder.AppendLine($"- {(ja ? "セキュリティ基準" : "Security baseline")}: {Escape(result.SecurityProfile)} — {result.SecurityControlsEnforced}/{result.SecurityControlsRequired} {(ja ? "強制確認済み" : "controls enforced")}");
+        builder.AppendLine($"- {(ja ? "セキュリティ基準" : "Security baseline")}: {EscapeMarkdownText(result.SecurityProfile)} — {result.SecurityControlsEnforced}/{result.SecurityControlsRequired} {(ja ? "強制確認済み" : "controls enforced")}");
         builder.AppendLine($"- {(ja ? "追加防御" : "Platform reinforcements")}: {result.SecurityReinforcementsEnforced}/{result.SecurityReinforcementsAvailable} {(ja ? "この環境で有効" : "active on this system")}");
         builder.AppendLine($"- {(ja ? "判定" : "Assessment")}: **{result.AssessmentCode} ({result.RiskScore}/100)**");
         builder.AppendLine($"- {(ja ? "ファイル数" : "Files")}: {result.Files.Count}");
@@ -52,7 +54,7 @@ public static class ReportBuilder
         builder.AppendLine($"- {(ja ? "アクティブコンテンツ" : "Active-content files")}: {result.ActiveContentCount}");
         if (result.IsPartial)
         {
-            builder.AppendLine($"- {(ja ? "範囲" : "Scope")}: **INCOMPLETE** — {Escape(result.PartialReason)}");
+            builder.AppendLine($"- {(ja ? "範囲" : "Scope")}: **INCOMPLETE** — {EscapeMarkdownText(result.PartialReason)}");
             builder.AppendLine($"- {(ja ? "側面ごとの到達点" : "Coverage by aspect")}: {DescribeCoverage(result, ja)}");
         }
         builder.AppendLine();
@@ -84,7 +86,7 @@ public static class ReportBuilder
             foreach ((FileAnalysis file, Indicator indicator) in findings)
             {
                 string message = ja ? indicator.Japanese : indicator.English;
-                builder.AppendLine($"- **{indicator.Severity.ToUpperInvariant()}** `{Escape(file.RelativePath)}` — {Escape(message)} (+{indicator.Score})");
+                builder.AppendLine($"- **{indicator.Severity.ToUpperInvariant()}** `{Escape(file.RelativePath)}` — {EscapeMarkdownText(message)} (+{indicator.Score})");
             }
         }
         builder.AppendLine();
@@ -117,7 +119,7 @@ public static class ReportBuilder
         foreach (FileAnalysis file in result.Files.OrderByDescending(x => x.RiskScore).ThenBy(x => x.RelativePath, StringComparer.OrdinalIgnoreCase).Take(500))
         {
             string coverage = DescribeFileCoverage(file);
-            builder.AppendLine($"| {file.RiskScore} | `{Escape(file.RelativePath)}` | {file.SizeText} | {Escape(file.FileType)} | {Escape(file.SignatureStatus)} | `{file.Sha256}` | {coverage} | {Escape(file.SourceHost)} |");
+            builder.AppendLine($"| {file.RiskScore} | `{Escape(file.RelativePath)}` | {file.SizeText} | {EscapeMarkdownText(file.FileType)} | {EscapeMarkdownText(file.SignatureStatus)} | `{file.Sha256}` | {coverage} | {EscapeMarkdownText(file.SourceHost)} |");
         }
         if (result.Files.Count > 500)
         {
@@ -219,7 +221,7 @@ public static class ReportBuilder
             },
             files = result.Files.Select(file => BuildFileEntry(file, ja))
         };
-        return JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true });
+        return JsonSerializer.Serialize(payload, IndentedJsonOptions);
     }
 
     /// <summary>
@@ -336,7 +338,7 @@ public static class ReportBuilder
                 skippedTargets = results.Count(r => r.IsPartial && r.Files.Count == 0)
             }
         };
-        return JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true });
+        return JsonSerializer.Serialize(payload, IndentedJsonOptions);
     }
 
     private static bool BatchIsIncomplete(IReadOnlyList<ScanResult> results) =>
@@ -348,8 +350,10 @@ public static class ReportBuilder
     /// </summary>
     private static string BuildBatchAssessment(IReadOnlyList<ScanResult> results)
     {
-        string risk = new[] { "HIGH", "REVIEW", "LOW" }
-            .FirstOrDefault(code => results.Any(r => r.RiskCode == code)) ?? "CLEAR";
+        string risk = results.Any(r => r.RiskCode == "HIGH") ? "HIGH"
+            : results.Any(r => r.RiskCode == "REVIEW") ? "REVIEW"
+            : results.Any(r => r.RiskCode == "LOW") ? "LOW"
+            : "CLEAR";
         if (!BatchIsIncomplete(results)) return risk;
         return risk == "CLEAR" ? "INCOMPLETE" : $"{risk}+INCOMPLETE";
     }
@@ -365,4 +369,44 @@ public static class ReportBuilder
     private static string Clean(string value) => SecurityPolicy.SanitizeText(value, 2048).Trim();
 
     private static string Escape(string value) => Clean(value).Replace("|", "/").Replace("`", "'");
+
+    /// <summary>
+    /// Escapes Markdown structural, link, image, and raw-HTML syntax in untrusted text rendered
+    /// outside code spans (such as indicator messages that include ZIP or OLE entry names).
+    /// </summary>
+    private static string EscapeMarkdownText(string value)
+    {
+        string cleaned = Clean(value);
+        var builder = new StringBuilder(cleaned.Length + 16);
+        foreach (char character in cleaned)
+        {
+            switch (character)
+            {
+                case '|':
+                    builder.Append('/');
+                    break;
+                case '`':
+                    builder.Append('\'');
+                    break;
+                case '\\':
+                case '[':
+                case ']':
+                case '(':
+                case ')':
+                case '<':
+                case '>':
+                case '!':
+                case '*':
+                case '_':
+                case '~':
+                    builder.Append('\\');
+                    builder.Append(character);
+                    break;
+                default:
+                    builder.Append(character);
+                    break;
+            }
+        }
+        return builder.ToString();
+    }
 }

@@ -13,6 +13,9 @@ namespace DestinyBlackBox;
 
 public partial class MainWindow : Window
 {
+    private static readonly SolidColorBrush CardBackgroundBrush = CreateFrozenBrush(Color.FromArgb(18, 255, 255, 255));
+    private static readonly SolidColorBrush CardBorderBrush = CreateFrozenBrush(Color.FromArgb(50, 255, 255, 255));
+
     private readonly FileInspector _inspector = new();
     private string? _selectedPath;
     private ScanResult? _result;
@@ -27,10 +30,22 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        ProcessObjectLockdown.LockProcessThreads();
         _language = SettingsStore.LoadLanguage();
         ApplyLanguage();
         ShowPage(OverviewPage, OverviewNav);
     }
+
+    private static SolidColorBrush CreateFrozenBrush(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
+    internal static bool ShouldAcceptTargetDrop(bool isBusy, bool hasFileDrop) => !isBusy && hasFileDrop;
+
+    internal static Key ResolveEffectiveKey(Key key, Key systemKey) => key == Key.System ? systemKey : key;
 
     private void SelectFile_Click(object sender, RoutedEventArgs e)
     {
@@ -62,6 +77,8 @@ public partial class MainWindow : Window
 
     private void SelectTarget(string path)
     {
+        if (_isBusy) return;
+
         try
         {
             _selectedPath = SecurityPolicy.ValidateTargetPath(path);
@@ -121,7 +138,10 @@ public partial class MainWindow : Window
 
     private async void Inspect_Click(object sender, RoutedEventArgs e)
     {
-        if (_selectedPath is null || (!File.Exists(_selectedPath) && !Directory.Exists(_selectedPath)))
+        if (_isBusy) return;
+
+        string? targetPath = _selectedPath;
+        if (targetPath is null || (!File.Exists(targetPath) && !Directory.Exists(targetPath)))
         {
             ProgressText.Text = IsJapanese ? "対象が見つかりません。選び直してください。" : "The target no longer exists. Select it again.";
             return;
@@ -147,7 +167,9 @@ public partial class MainWindow : Window
 
         try
         {
-            _result = await _inspector.ScanAsync(_selectedPath, progress, _scanCancellation.Token);
+            ScanResult scanResult = await _inspector.ScanAsync(targetPath, progress, _scanCancellation.Token);
+            if (!String.Equals(_selectedPath, targetPath, StringComparison.OrdinalIgnoreCase)) return;
+            _result = scanResult;
             ShowResult(_result);
         }
         catch (OperationCanceledException)
@@ -309,8 +331,8 @@ public partial class MainWindow : Window
         };
         var card = new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb(18, 255, 255, 255)),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(50, 255, 255, 255)),
+            Background = CardBackgroundBrush,
+            BorderBrush = CardBorderBrush,
             BorderThickness = new Thickness(1),
             Padding = new Thickness(10),
             Margin = new Thickness(0, 0, 0, 8),
@@ -360,7 +382,7 @@ public partial class MainWindow : Window
 
     private static void FindingCard_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
     {
-        if (sender is Border card) card.BorderBrush = new SolidColorBrush(Color.FromArgb(50, 255, 255, 255));
+        if (sender is Border card) card.BorderBrush = CardBorderBrush;
     }
 
     private void OpenFindingFile(Border card)
@@ -408,10 +430,11 @@ public partial class MainWindow : Window
 
     private void UpdateFilterButtons()
     {
-        foreach (Button button in new[] { AllFilterButton, HighFilterButton, ReviewFilterButton, LowFilterButton, ClearFilterButton })
-        {
-            button.Tag = Equals(button.CommandParameter, _fileRiskFilter) ? "active" : null;
-        }
+        AllFilterButton.Tag = Equals(AllFilterButton.CommandParameter, _fileRiskFilter) ? "active" : null;
+        HighFilterButton.Tag = Equals(HighFilterButton.CommandParameter, _fileRiskFilter) ? "active" : null;
+        ReviewFilterButton.Tag = Equals(ReviewFilterButton.CommandParameter, _fileRiskFilter) ? "active" : null;
+        LowFilterButton.Tag = Equals(LowFilterButton.CommandParameter, _fileRiskFilter) ? "active" : null;
+        ClearFilterButton.Tag = Equals(ClearFilterButton.CommandParameter, _fileRiskFilter) ? "active" : null;
     }
 
     private void ApplyFileFilter()
@@ -615,12 +638,20 @@ public partial class MainWindow : Window
 
     private void Window_DragOver(object sender, DragEventArgs e)
     {
-        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Effects = ShouldAcceptTargetDrop(_isBusy, e.Data.GetDataPresent(DataFormats.FileDrop))
+            ? DragDropEffects.Copy
+            : DragDropEffects.None;
         e.Handled = true;
     }
 
     private void Window_Drop(object sender, DragEventArgs e)
     {
+        if (_isBusy)
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (e.Data.GetData(DataFormats.FileDrop) is string[] paths && paths.Length == 1)
         {
             SelectTarget(paths[0]);
@@ -640,46 +671,47 @@ public partial class MainWindow : Window
         ModifierKeys modifiers = Keyboard.Modifiers;
         bool control = (modifiers & ModifierKeys.Control) != 0;
         bool shift = (modifiers & ModifierKeys.Shift) != 0;
+        Key effectiveKey = ResolveEffectiveKey(e.Key, e.SystemKey);
 
-        if (control && e.Key == Key.O && !_isBusy)
+        if (control && effectiveKey == Key.O && !_isBusy)
         {
             if (shift) SelectFolder_Click(this, new RoutedEventArgs());
             else SelectFile_Click(this, new RoutedEventArgs());
             e.Handled = true;
         }
-        else if (control && e.Key == Key.F)
+        else if (control && effectiveKey == Key.F)
         {
             ShowPage(FilesPage, FilesNav);
             FileSearchBox.Focus();
             FileSearchBox.SelectAll();
             e.Handled = true;
         }
-        else if ((e.Key == Key.F5 || (control && e.Key == Key.Enter)) && InspectButton.IsEnabled)
+        else if ((effectiveKey == Key.F5 || (control && effectiveKey == Key.Enter)) && InspectButton.IsEnabled)
         {
             Inspect_Click(this, new RoutedEventArgs());
             e.Handled = true;
         }
-        else if (e.Key == Key.Escape && _isBusy)
+        else if (effectiveKey == Key.Escape && _isBusy)
         {
             _scanCancellation?.Cancel();
             e.Handled = true;
         }
-        else if (control && (e.Key == Key.D1 || e.Key == Key.NumPad1))
+        else if (control && (effectiveKey == Key.D1 || effectiveKey == Key.NumPad1))
         {
             ShowPage(OverviewPage, OverviewNav);
             e.Handled = true;
         }
-        else if (control && (e.Key == Key.D2 || e.Key == Key.NumPad2))
+        else if (control && (effectiveKey == Key.D2 || effectiveKey == Key.NumPad2))
         {
             ShowPage(FilesPage, FilesNav);
             e.Handled = true;
         }
-        else if (control && (e.Key == Key.D3 || e.Key == Key.NumPad3))
+        else if (control && (effectiveKey == Key.D3 || effectiveKey == Key.NumPad3))
         {
             ShowPage(ReportPage, ReportNav);
             e.Handled = true;
         }
-        else if ((modifiers & ModifierKeys.Alt) != 0 && e.Key == Key.L)
+        else if ((modifiers & ModifierKeys.Alt) != 0 && effectiveKey == Key.L)
         {
             Language_Click(this, new RoutedEventArgs());
             e.Handled = true;
