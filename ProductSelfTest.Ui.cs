@@ -43,12 +43,21 @@ internal static partial class ProductSelfTest
         "WrappedLineHeight",
         "Corner",
         "ChipCorner",
+        "CaptionText",
+        "BodyText",
+        "SectionTitle",
+        "PageTitle",
+        "MonoCaption",
+        "Panel",
         "GhostButton",
         "PrimaryKeyButton",
         "ToolbarGhostButton",
         "ToolbarPrimaryButton",
+        "ChromeUtilityButton",
+        "ChromeCloseButton",
         "NavTabRadio",
         "FilterRadio",
+        "TogglePillButton",
         "FindingRowButton",
         "FilterTextBox",
         "SelectableFieldTextBox",
@@ -78,9 +87,15 @@ internal static partial class ProductSelfTest
         limited.Limits = InspectionLimit.Structure;
 
         FileAnalysis[] files = [complete, limited];
+        var unsignedExe = CreateFile("tool.exe", "Windows PE", "NotSigned", "—", "—");
+        var untrustedExe = CreateFile("untrusted.exe", "Windows PE", "NotTrusted", "—", "—");
+        FileAnalysis[] localizedSearchPool = [complete, unsignedExe, untrustedExe];
         return FileViewQuery.Apply(files, "INCOMPLETE", null).SequenceEqual([limited]) &&
                FileViewQuery.Apply(files, "INCOMPLETE", "packed").SequenceEqual([limited]) &&
-               FileViewQuery.Apply(files, "INCOMPLETE", "clean").Count == 0;
+               FileViewQuery.Apply(files, "INCOMPLETE", "clean").Count == 0 &&
+               FileViewQuery.Apply(localizedSearchPool, "ALL", "未署名").SequenceEqual([unsignedExe]) &&
+               FileViewQuery.Apply(localizedSearchPool, "ALL", "信頼なし").SequenceEqual([untrustedExe]) &&
+               FileViewQuery.Apply(localizedSearchPool, "ALL", "Not signed").SequenceEqual([unsignedExe]);
     }
 
     private static bool TestAppResourcesContainEveryUiToken()
@@ -219,6 +234,13 @@ internal static partial class ProductSelfTest
         {
             return false;
         }
+        // Ctrl+F5 / Alt+F5 / Shift+F5 must not accidentally trigger StartInspect; Ctrl+Shift+1 must not switch pages.
+        if (UiSessionState.ResolveShortcut(Key.F5, Key.None, ModifierKeys.Control, false, true, UiPage.Overview, false, false, false) != UiShortcutAction.None ||
+            UiSessionState.ResolveShortcut(Key.D1, Key.None, ModifierKeys.Control | ModifierKeys.Shift, false, false, UiPage.Files, false, false, false) != UiShortcutAction.None ||
+            UiSessionState.ResolveShortcut(Key.Escape, Key.None, ModifierKeys.Shift, true, false, UiPage.Files, true, true, true) != UiShortcutAction.None)
+        {
+            return false;
+        }
         // Hierarchical Esc: scan cancel -> posture drawer -> report search -> file search clear.
         return UiSessionState.ResolveShortcut(Key.Escape, Key.None, ModifierKeys.None, true, false, UiPage.Files, true, true, true) == UiShortcutAction.CancelScan &&
                UiSessionState.ResolveShortcut(Key.Escape, Key.None, ModifierKeys.None, false, false, UiPage.Files, true, true, true) == UiShortcutAction.ClosePostureDrawer &&
@@ -256,6 +278,19 @@ internal static partial class ProductSelfTest
                UiFormatters.LocalizeSignatureStatus("Valid", japanese: true) == "✓ 有効" &&
                UiFormatters.LocalizeSignatureStatus("NotSigned", japanese: true) == "未署名" &&
                UiFormatters.LocalizeSignatureStatus("Not checked", japanese: true) == "対象外" &&
+               UiFormatters.LocalizeSignatureStatus("HashMismatch", japanese: true) == "改ざん疑い" &&
+               UiFormatters.LocalizeSignatureStatus("NotTrusted", japanese: true) == "信頼なし" &&
+               UiFormatters.LocalizeSignatureStatus("NotTimeValid", japanese: true) == "期限切れ" &&
+               UiFormatters.LocalizeSignatureStatus("Revoked", japanese: true) == "失効" &&
+               UiFormatters.LocalizeSignatureStatus("UnknownError", japanese: true) == "確認失敗" &&
+               UiFormatters.LocalizeSignatureStatus("Indeterminate", japanese: true) == "判定不能" &&
+               UiFormatters.LocalizeSignatureStatus("NotTrusted", japanese: false) == "Not trusted" &&
+               UiFormatters.LocalizeSignatureStatus("NotTimeValid", japanese: false) == "Expired" &&
+               UiFormatters.IsSignatureWarning("NotTrusted") &&
+               UiFormatters.IsSignatureWarning("NotTimeValid") &&
+               UiFormatters.IsSignatureWarning("Indeterminate") &&
+               !UiFormatters.IsSignatureWarning("Valid") &&
+               !UiFormatters.IsSignatureWarning("NotSigned") &&
                UiFormatters.LocalizeSeverityLabel("danger", japanese: true) == "危険" &&
                UiFormatters.LocalizeSeverityLabel("watch", japanese: true) == "注意";
     }
@@ -268,5 +303,5 @@ internal static partial class ProductSelfTest
     }
 
     private static bool TestWindowChromeHelperZeroHandleSafety() =>
-        !WindowChromeHelper.TryApplyDarkFrame(IntPtr.Zero);
+        !WindowChromeHelper.TryApplyDarkFrame(IntPtr.Zero, 0x0042342B);
 }

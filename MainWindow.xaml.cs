@@ -16,17 +16,6 @@ namespace DestinyBlackBox;
 public partial class MainWindow : Window
 {
     private const double WideWorkbenchBreakpoint = 1200.0;
-    public static readonly DependencyProperty InspectorFieldColumnsProperty = DependencyProperty.Register(
-        nameof(InspectorFieldColumns),
-        typeof(int),
-        typeof(MainWindow),
-        new PropertyMetadata(2));
-
-    public int InspectorFieldColumns
-    {
-        get => (int)GetValue(InspectorFieldColumnsProperty);
-        set => SetValue(InspectorFieldColumnsProperty, value);
-    }
     private static readonly FontFamily UiFont = new("Segoe UI Variable Text, Segoe UI, Yu Gothic UI");
     private static readonly FontFamily MonoFont = new("Consolas");
     private static readonly Geometry FileIconGeometry = Geometry.Parse("M3,1 L10,1 L13,4 L13,15 L3,15 Z M9.5,2.2 L9.5,4.8 L12.1,4.8");
@@ -47,14 +36,16 @@ public partial class MainWindow : Window
     private FileAnalysis? _spotlightFile;
     private CancellationTokenSource? _scanCancellation;
     private List<FileAnalysis> _fileRows = [];
+    private List<FileRowItem> _allFileRowItems = [];
+    private string _sortMember = nameof(FileAnalysis.RiskScore);
+    private ListSortDirection _sortDirection = ListSortDirection.Descending;
     private List<int> _reportMatches = [];
     private int _reportMatchIndex = -1;
     private bool _isWideMode;
     private bool _hasResponsiveApplied;
-    private string? _lastStatusBrushKey;
-    private bool _showingLookupDisclosure;
-    private string? _overrideTargetLeaf;
-    private bool _overrideTargetIsDirectory;
+    private bool _isClosed;
+    private NoticeKind _activeNoticeKind = NoticeKind.None;
+    private readonly bool[] _pageLayoutDirty = new bool[3];
 
     private bool IsJapanese => _state.IsJapanese;
 
@@ -76,23 +67,30 @@ public partial class MainWindow : Window
     {
         base.OnSourceInitialized(e);
         IntPtr hwnd = new WindowInteropHelper(this).Handle;
-        _ = WindowChromeHelper.TryApplyDarkFrame(hwnd);
+        Color border = ((SolidColorBrush)FindResource("BorderSubtleBrush")).Color;
+        uint borderBgr = (uint)(border.R | (border.G << 8) | (border.B << 16));
+        _ = WindowChromeHelper.TryApplyDarkFrame(hwnd, borderBgr);
     }
 
     protected override void OnClosed(EventArgs e)
     {
+        _isClosed = true;
         SystemParameters.StaticPropertyChanged -= SystemParameters_StaticPropertyChanged;
-        _scanCancellation?.Cancel();
-        _scanCancellation?.Dispose();
-        _scanCancellation = null;
+        try
+        {
+            _scanCancellation?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
         base.OnClosed(e);
     }
 
     private void SystemParameters_StaticPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(SystemParameters.HighContrast))
+        if (!_isClosed && e.PropertyName == nameof(SystemParameters.HighContrast))
         {
-            Dispatcher.Invoke(ApplyHighContrastCue);
+            _ = Dispatcher.BeginInvoke(ApplyHighContrastCue);
         }
     }
 
@@ -109,8 +107,11 @@ public partial class MainWindow : Window
     private void Window_StateChanged(object? sender, EventArgs e)
     {
         bool maximized = WindowState == WindowState.Maximized;
-        // Compensate for WindowChrome maximize overscan so edges stay inside the work area.
-        WindowChromeBorder.Padding = maximized ? new Thickness(7) : new Thickness(0);
+        // Derive WindowChrome maximize overscan padding dynamically from current system border metrics.
+        Thickness resize = SystemParameters.WindowResizeBorderThickness;
+        double padX = resize.Left + SystemParameters.FixedFrameVerticalBorderWidth;
+        double padY = resize.Top + SystemParameters.FixedFrameHorizontalBorderHeight;
+        WindowChromeBorder.Padding = maximized ? new Thickness(padX, padY, padX, padY) : new Thickness(0);
         MaximizeIconPath.Data = maximized ? RestoreIconGeometry : MaximizeIconGeometry;
         UpdateWindowControlAutomationNames();
     }
@@ -151,7 +152,8 @@ public partial class MainWindow : Window
             Grid.SetColumn(FileInspectorPanel, 2);
 
             Sha256Column.Visibility = Visibility.Visible;
-            InspectorFieldColumns = 1;
+            InspectorFieldsColRight.Width = new GridLength(0);
+            InspectorFieldsRight.Visibility = Visibility.Collapsed;
         }
         else
         {
@@ -184,7 +186,13 @@ public partial class MainWindow : Window
             Grid.SetColumn(FileInspectorPanel, 0);
 
             Sha256Column.Visibility = Visibility.Collapsed;
-            InspectorFieldColumns = 2;
+            InspectorFieldsColRight.Width = new GridLength(1, GridUnitType.Star);
+            InspectorFieldsRight.Visibility = Visibility.Visible;
+        }
+
+        if (FileGrid.SelectedItem is FileRowItem selectedRow)
+        {
+            UpdateFileInspector(selectedRow.File);
         }
     }
 
@@ -221,8 +229,6 @@ public partial class MainWindow : Window
     private void SelectTarget(string path)
     {
         if (!_state.CanAcceptDrop) return;
-        _overrideTargetLeaf = null;
-        _overrideTargetIsDirectory = false;
         DismissImportantNotice();
 
         try
@@ -240,12 +246,7 @@ public partial class MainWindow : Window
             RenderPhasePresentation();
             if (_state.ActivePage != UiPage.Overview)
             {
-                ShowImportantNotice(
-                    IsJapanese
-                        ? "安全上の理由で、ネットワーク経路・リンク・代替データストリームは対象にできません。"
-                        : "For safety, network paths, links, and alternate data streams cannot be inspected.",
-                    "WarnTintBrush",
-                    "WarnBrush");
+                ShowNotice(NoticeKind.BlockedTarget);
             }
             UpdatePrimaryButtonHierarchy();
         }
@@ -256,6 +257,7 @@ public partial class MainWindow : Window
         _result = null;
         _spotlightFile = null;
         _fileRows = [];
+        _allFileRowItems = [];
         FindingsList.ItemsSource = null;
         CompactAspectSlots.ItemsSource = null;
         TelemetryAspectList.ItemsSource = null;
@@ -274,8 +276,9 @@ public partial class MainWindow : Window
 
     private async void Inspect_Click(object sender, RoutedEventArgs e)
     {
+        if (_state.IsBusy || _isClosed) return;
         string? targetPath = _state.SelectedTargetPath;
-        if (_state.IsBusy || targetPath is null || (!File.Exists(targetPath) && !Directory.Exists(targetPath)))
+        if (targetPath is null || (!File.Exists(targetPath) && !Directory.Exists(targetPath)))
         {
             SetStatusNotification(
                 IsJapanese ? "対象が見つかりません。選び直してください。" : "The target no longer exists. Select it again.",
@@ -286,8 +289,8 @@ public partial class MainWindow : Window
         DismissImportantNotice();
         ResetResultForNewTarget();
         _state.BeginScan();
-        _scanCancellation?.Dispose();
-        _scanCancellation = new CancellationTokenSource();
+        var cts = new CancellationTokenSource();
+        _scanCancellation = cts;
         UpdateBusyControls();
         ScanProgressBar.IsIndeterminate = SystemParameters.ClientAreaAnimation;
         ScanProgressBar.Value = 0;
@@ -296,6 +299,7 @@ public partial class MainWindow : Window
 
         var progress = new Progress<ScanProgress>(value =>
         {
+            if (_isClosed) return;
             if (value.Total == 0)
             {
                 ScanProgressBar.IsIndeterminate = SystemParameters.ClientAreaAnimation;
@@ -316,12 +320,15 @@ public partial class MainWindow : Window
 
         try
         {
-            _result = await _inspector.ScanAsync(targetPath, progress, _scanCancellation.Token);
+            ScanResult result = await _inspector.ScanAsync(targetPath, progress, cts.Token);
+            if (_isClosed) return;
+            _result = result;
             _state.MarkCompleted();
             ShowResult(_result, resetFilters: true);
         }
         catch (OperationCanceledException)
         {
+            if (_isClosed) return;
             _result = null;
             _state.MarkCancelled();
             ScanProgressBar.IsIndeterminate = false;
@@ -331,6 +338,7 @@ public partial class MainWindow : Window
         }
         catch (Exception)
         {
+            if (_isClosed) return;
             _result = null;
             _state.MarkError();
             ScanProgressBar.IsIndeterminate = false;
@@ -339,18 +347,21 @@ public partial class MainWindow : Window
             RenderPhasePresentation();
             if (_state.ActivePage != UiPage.Overview)
             {
-                ShowImportantNotice(
-                    IsJapanese
-                        ? "調査を完了できませんでした。対象は変更せず停止しました。対象の状態を確認してやり直してください。"
-                        : "Inspection could not be completed. Stopped without modifying the target; verify the target and try again.",
-                    "DangerTintBrush",
-                    "DangerBrush");
+                ShowNotice(NoticeKind.ScanError);
             }
         }
         finally
         {
-            UpdateBusyControls();
-            UpdatePrimaryButtonHierarchy();
+            if (ReferenceEquals(_scanCancellation, cts))
+            {
+                _scanCancellation = null;
+            }
+            cts.Dispose();
+            if (!_isClosed)
+            {
+                UpdateBusyControls();
+                UpdatePrimaryButtonHierarchy();
+            }
         }
     }
 
@@ -485,11 +496,17 @@ public partial class MainWindow : Window
                 : $"{totalFindingCount.ToString(CultureInfo.InvariantCulture)} total";
         }
 
-        _fileRows = UiFormatters.SortFiles(result.Files, nameof(FileAnalysis.RiskScore), descending: true);
+        _fileRows = UiFormatters.SortFiles(result.Files, nameof(FileAnalysis.RiskScore), descending: true, IsJapanese);
+        if (resetFilters)
+        {
+            _sortMember = nameof(FileAnalysis.RiskScore);
+            _sortDirection = ListSortDirection.Descending;
+        }
+        RebuildFileRowItemCache();
         PopulateSpotlightCard(result);
         UpdateSecurityPostureDisplays();
 
-        if (!_showingLookupDisclosure)
+        if (_activeNoticeKind != NoticeKind.LookupDisclosure)
         {
             if (result.IsPartial)
             {
@@ -637,7 +654,9 @@ public partial class MainWindow : Window
         int okCount = Math.Max(0, totalFiles - limited);
         bool ok = limited == 0;
 
-        string shortCount = ok ? (ja ? "済" : "OK") : limited.ToString(CultureInfo.InvariantCulture);
+        string shortCount = ok
+            ? (ja ? "済" : "OK")
+            : $"{okCount.ToString(CultureInfo.InvariantCulture)}/{totalFiles.ToString(CultureInfo.InvariantCulture)}";
         string detailStatus = ok
             ? (ja
                 ? $"{totalFiles.ToString(CultureInfo.InvariantCulture)}/{totalFiles.ToString(CultureInfo.InvariantCulture)} 確認済"
@@ -760,10 +779,78 @@ public partial class MainWindow : Window
             if (match is not null)
             {
                 FileGrid.SelectedItem = match;
+                FileGrid.CurrentCell = new DataGridCellInfo(match, FileGrid.Columns[0]);
                 FileGrid.ScrollIntoView(match);
-                FileGrid.Focus();
+                FileGrid.UpdateLayout();
+                if (FileGrid.ItemContainerGenerator.ContainerFromItem(match) is DataGridRow rowContainer)
+                {
+                    rowContainer.Focus();
+                }
+                else
+                {
+                    FileGrid.Focus();
+                }
             }
         }
+    }
+
+    private void FileGrid_Sorting(object sender, DataGridSortingEventArgs e)
+    {
+        e.Handled = true;
+        string member = String.IsNullOrWhiteSpace(e.Column.SortMemberPath)
+            ? nameof(FileAnalysis.RiskScore)
+            : e.Column.SortMemberPath;
+
+        if (String.Equals(_sortMember, member, StringComparison.Ordinal))
+        {
+            _sortDirection = _sortDirection == ListSortDirection.Ascending
+                ? ListSortDirection.Descending
+                : ListSortDirection.Ascending;
+        }
+        else
+        {
+            _sortMember = member;
+            _sortDirection = member is nameof(FileAnalysis.RiskScore) or nameof(FileAnalysis.Size)
+                ? ListSortDirection.Descending
+                : ListSortDirection.Ascending;
+        }
+
+        ApplyFileFilter();
+    }
+
+    private void RebuildFileRowItemCache()
+    {
+        Brush goodBrush = GetBrush("GoodBrush");
+        Brush warnBrush = GetBrush("WarnBrush");
+        Brush dangerBrush = GetBrush("DangerBrush");
+        Brush infoBrush = GetBrush("InfoBrush");
+        Brush mutedBrush = GetBrush("MutedBrush");
+        bool ja = IsJapanese;
+
+        var items = new List<FileRowItem>(_fileRows.Count);
+        foreach (FileAnalysis file in _fileRows)
+        {
+            (string glyph, string fgKey, _) = ClassifyFileRisk(file);
+            Brush riskBrush = fgKey switch
+            {
+                "DangerBrush" => dangerBrush,
+                "WarnBrush" => warnBrush,
+                "InfoBrush" => infoBrush,
+                _ => goodBrush
+            };
+            string localizedSig = UiFormatters.LocalizeSignatureStatus(file.SignatureStatus, ja);
+            Brush sigBrush = file.SignatureStatus.Equals("Valid", StringComparison.OrdinalIgnoreCase)
+                ? goodBrush
+                : UiFormatters.IsSignatureWarning(file.SignatureStatus)
+                    ? dangerBrush
+                    : mutedBrush;
+            string incompleteTip = file.InspectionLimited
+                ? (ja ? $"未完了: {DescribeLimits(file.Limits)}" : $"Incomplete: {DescribeLimits(file.Limits)}")
+                : String.Empty;
+            items.Add(new FileRowItem(file, $"{glyph} {file.RiskDisplay}", riskBrush, localizedSig, sigBrush, incompleteTip));
+        }
+
+        _allFileRowItems = items;
     }
 
     private void FileSearchBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -807,10 +894,27 @@ public partial class MainWindow : Window
 
         FileAnalysis? selectedFile = (FileGrid.SelectedItem as FileRowItem)?.File;
         List<FileAnalysis> matched = FileViewQuery.Apply(_fileRows, _state.FileRiskFilter, _state.FileSearchText);
-        List<FileRowItem> rowItems = matched.Select(CreateFileRowItem).ToList();
+        List<FileAnalysis> sorted = UiFormatters.SortFiles(matched, _sortMember, _sortDirection == ListSortDirection.Descending, IsJapanese);
+
+        Dictionary<FileAnalysis, FileRowItem> rowLookup = _allFileRowItems.ToDictionary(item => item.File);
+        List<FileRowItem> rowItems = new(sorted.Count);
+        foreach (FileAnalysis file in sorted)
+        {
+            if (rowLookup.TryGetValue(file, out FileRowItem? cached))
+            {
+                rowItems.Add(cached);
+            }
+        }
 
         FileGrid.ItemsSource = rowItems;
-        FileFilterCountText.Text = $"{matched.Count.ToString(CultureInfo.InvariantCulture)} / {_fileRows.Count.ToString(CultureInfo.InvariantCulture)}";
+        foreach (DataGridColumn col in FileGrid.Columns)
+        {
+            col.SortDirection = String.Equals(col.SortMemberPath, _sortMember, StringComparison.Ordinal)
+                ? _sortDirection
+                : null;
+        }
+
+        FileFilterCountText.Text = $"{rowItems.Count.ToString(CultureInfo.InvariantCulture)} / {_fileRows.Count.ToString(CultureInfo.InvariantCulture)}";
         FileSearchHintText.Visibility = String.IsNullOrEmpty(FileSearchBox.Text) ? Visibility.Visible : Visibility.Collapsed;
         ClearSearchButton.IsEnabled = !String.IsNullOrEmpty(FileSearchBox.Text);
 
@@ -832,27 +936,6 @@ public partial class MainWindow : Window
                     ? (IsJapanese ? "ファイルを選択すると根拠と詳細を表示します。" : "Select a file to view evidence and details.")
                     : (IsJapanese ? "条件に一致するファイルはありません。" : "No file matches the current filters."));
         }
-    }
-
-    private FileRowItem CreateFileRowItem(FileAnalysis file)
-    {
-        (string glyph, string fgKey, _) = ClassifyFileRisk(file);
-        string localizedSig = UiFormatters.LocalizeSignatureStatus(file.SignatureStatus, IsJapanese);
-        string sigBrushKey = file.SignatureStatus.Equals("Valid", StringComparison.OrdinalIgnoreCase)
-            ? "GoodBrush"
-            : file.SignatureStatus is "HashMismatch" or "Revoked"
-                ? "DangerBrush"
-                : "MutedBrush";
-        string incompleteTip = file.InspectionLimited
-            ? (IsJapanese ? $"未完了: {DescribeLimits(file.Limits)}" : $"Incomplete: {DescribeLimits(file.Limits)}")
-            : String.Empty;
-        return new FileRowItem(
-            file,
-            $"{glyph} {file.RiskDisplay}",
-            GetBrush(fgKey),
-            localizedSig,
-            GetBrush(sigBrushKey),
-            incompleteTip);
     }
 
     private void FileGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -879,7 +962,8 @@ public partial class MainWindow : Window
             ? "ファイルを選択すると根拠と詳細を表示します。"
             : "Select a file to view evidence and details.");
         InspectorEvidenceList.ItemsSource = null;
-        InspectorFieldsList.ItemsSource = null;
+        InspectorFieldsLeft.ItemsSource = null;
+        InspectorFieldsRight.ItemsSource = null;
         InspectorSha256Box.Text = String.Empty;
         CopyHashButton.IsEnabled = false;
         CopyLookupUrlButton.IsEnabled = false;
@@ -1000,7 +1084,23 @@ public partial class MainWindow : Window
             fields.Add(new InspectorFieldItem(ja ? "引数" : "Arguments", file.ShortcutArguments, MonoFont, warnBrush));
         }
 
-        InspectorFieldsList.ItemsSource = fields;
+        if (_isWideMode)
+        {
+            InspectorFieldsLeft.ItemsSource = fields;
+            InspectorFieldsRight.ItemsSource = null;
+        }
+        else
+        {
+            List<InspectorFieldItem> left = [];
+            List<InspectorFieldItem> right = [];
+            for (int i = 0; i < fields.Count; i++)
+            {
+                if (i % 2 == 0) left.Add(fields[i]);
+                else right.Add(fields[i]);
+            }
+            InspectorFieldsLeft.ItemsSource = left;
+            InspectorFieldsRight.ItemsSource = right;
+        }
     }
 
     private void CopyHash_Click(object sender, RoutedEventArgs e)
@@ -1026,26 +1126,26 @@ public partial class MainWindow : Window
     private void CopyFileHash(FileAnalysis file)
     {
         if (String.IsNullOrWhiteSpace(file.Sha256)) return;
-        _showingLookupDisclosure = false;
         CopyTextSafely(
             file.Sha256,
             IsJapanese ? "SHA-256 をコピーしました" : "SHA-256 copied",
             "TextBrush",
-            showBanner: false);
+            NoticeKind.None);
     }
 
     private void CopyFileLookupUrl(FileAnalysis file)
     {
         if (!SecurityPolicy.TryBuildHashLookupUrl(file.Sha256, out string url)) return;
-        string disclosure = UiFormatters.LookupUrlCopiedDisclosure(IsJapanese);
-        _showingLookupDisclosure = true;
-        CopyTextSafely(url, disclosure, "WarnBrush", showBanner: true);
+        CopyTextSafely(
+            url,
+            IsJapanese ? "照会 URL をコピーしました（上の注意を確認）" : "Lookup URL copied — see disclosure above",
+            "WarnBrush",
+            NoticeKind.LookupDisclosure);
     }
 
     private void CopyReport_Click(object sender, RoutedEventArgs e)
     {
         if (_result is null) return;
-        _showingLookupDisclosure = false;
         string content = _state.ReportFormat == ReportFormat.Json
             ? ReportBuilder.BuildJson(_result, _state.Language)
             : ReportBuilder.Build(_result, _state.Language);
@@ -1053,18 +1153,18 @@ public partial class MainWindow : Window
             content,
             IsJapanese ? "レポートをコピーしました" : "Report copied",
             "TextBrush",
-            showBanner: false);
+            NoticeKind.None);
     }
 
-    private void CopyTextSafely(string value, string successMessage, string brushKey, bool showBanner)
+    private void CopyTextSafely(string value, string statusMessage, string brushKey, NoticeKind noticeKind)
     {
         try
         {
             Clipboard.SetText(value);
-            SetStatusNotification(successMessage, brushKey);
-            if (showBanner)
+            SetStatusNotification(statusMessage, brushKey);
+            if (noticeKind != NoticeKind.None)
             {
-                ShowImportantNotice(successMessage, "WarnTintBrush", "WarnBrush");
+                ShowNotice(noticeKind);
             }
             else
             {
@@ -1073,9 +1173,10 @@ public partial class MainWindow : Window
         }
         catch (ExternalException)
         {
-            string msg = IsJapanese ? "クリップボードを使用できませんでした" : "The clipboard is currently unavailable";
-            SetStatusNotification(msg, "WarnBrush");
-            ShowImportantNotice(msg, "WarnTintBrush", "WarnBrush");
+            SetStatusNotification(
+                IsJapanese ? "クリップボードを使用できませんでした" : "The clipboard is currently unavailable",
+                "WarnBrush");
+            ShowNotice(NoticeKind.ClipboardUnavailable);
         }
     }
 
@@ -1101,9 +1202,10 @@ public partial class MainWindow : Window
             }
             catch
             {
-                string msg = IsJapanese ? "安全上の理由で保存できませんでした" : "The report could not be saved safely";
-                SetStatusNotification(msg, "DangerBrush");
-                ShowImportantNotice(msg, "DangerTintBrush", "DangerBrush");
+                SetStatusNotification(
+                    IsJapanese ? "安全上の理由で保存できませんでした" : "The report could not be saved safely",
+                    "DangerBrush");
+                ShowNotice(NoticeKind.SaveFailed);
             }
         }
     }
@@ -1130,9 +1232,10 @@ public partial class MainWindow : Window
             }
             catch
             {
-                string msg = IsJapanese ? "安全上の理由で保存できませんでした" : "The report could not be saved safely";
-                SetStatusNotification(msg, "DangerBrush");
-                ShowImportantNotice(msg, "DangerTintBrush", "DangerBrush");
+                SetStatusNotification(
+                    IsJapanese ? "安全上の理由で保存できませんでした" : "The report could not be saved safely",
+                    "DangerBrush");
+                ShowNotice(NoticeKind.SaveFailed);
             }
         }
     }
@@ -1149,7 +1252,14 @@ public partial class MainWindow : Window
         bool wrap = ReportWrapToggle.IsChecked == true;
         ReportPreviewText.TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap;
         ReportPreviewText.HorizontalScrollBarVisibility = wrap ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+        UpdateReportMatchHighlightOverlay();
     }
+
+    private void ReportPreviewText_ScrollChanged(object sender, ScrollChangedEventArgs e) =>
+        UpdateReportMatchHighlightOverlay();
+
+    private void ReportPreviewText_SizeChanged(object sender, SizeChangedEventArgs e) =>
+        UpdateReportMatchHighlightOverlay();
 
     private void ReportFindToggle_Click(object sender, RoutedEventArgs e)
     {
@@ -1158,6 +1268,7 @@ public partial class MainWindow : Window
 
     private void SetReportSearchOpen(bool open)
     {
+        bool wasOpen = ReportSearchBar.Visibility == Visibility.Visible;
         ReportSearchBar.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         ReportFindToggle.IsChecked = open;
         if (open)
@@ -1165,6 +1276,15 @@ public partial class MainWindow : Window
             ReportSearchBox.Focus();
             ReportSearchBox.SelectAll();
             RefreshReportSearchMatches(jumpToFirst: false);
+        }
+        else if (wasOpen)
+        {
+            ReportMatchHighlight.Visibility = Visibility.Collapsed;
+            ReportFindToggle.Focus();
+        }
+        else
+        {
+            ReportMatchHighlight.Visibility = Visibility.Collapsed;
         }
     }
 
@@ -1195,6 +1315,7 @@ public partial class MainWindow : Window
         {
             _reportMatchIndex = -1;
             ReportSearchCountText.Text = "0 / 0";
+            ReportMatchHighlight.Visibility = Visibility.Collapsed;
             return;
         }
 
@@ -1222,6 +1343,53 @@ public partial class MainWindow : Window
         int line = ReportPreviewText.GetLineIndexFromCharacterIndex(offset);
         if (line >= 0) ReportPreviewText.ScrollToLine(line);
         ReportPreviewText.Select(offset, length);
+
+        Rect matchRect = ReportPreviewText.GetRectFromCharacterIndex(offset);
+        if (!matchRect.IsEmpty && ReportPreviewText.ViewportWidth > 0)
+        {
+            double targetX = ReportPreviewText.HorizontalOffset + matchRect.Left;
+            if (matchRect.Left < 0 || matchRect.Right > ReportPreviewText.ViewportWidth)
+            {
+                ReportPreviewText.ScrollToHorizontalOffset(Math.Max(0, targetX - 32));
+            }
+        }
+        UpdateReportMatchHighlightOverlay();
+    }
+
+    private void UpdateReportMatchHighlightOverlay()
+    {
+        if (ReportMatchHighlight is null ||
+            ReportSearchBar.Visibility != Visibility.Visible ||
+            _reportMatchIndex < 0 ||
+            _reportMatchIndex >= _reportMatches.Count ||
+            String.IsNullOrEmpty(ReportSearchBox.Text))
+        {
+            if (ReportMatchHighlight is not null) ReportMatchHighlight.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        int offset = _reportMatches[_reportMatchIndex];
+        int length = ReportSearchBox.Text.Length;
+        if (offset < 0 || offset + length > ReportPreviewText.Text.Length)
+        {
+            ReportMatchHighlight.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        Rect startRect = ReportPreviewText.GetRectFromCharacterIndex(offset);
+        Rect endRect = ReportPreviewText.GetRectFromCharacterIndex(offset + length, trailingEdge: false);
+        if (startRect.IsEmpty || endRect.IsEmpty || startRect.Height <= 0)
+        {
+            ReportMatchHighlight.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        double width = Math.Max(8, endRect.Right - startRect.Left);
+        Canvas.SetLeft(ReportMatchHighlight, startRect.Left - 1);
+        Canvas.SetTop(ReportMatchHighlight, startRect.Top - 1);
+        ReportMatchHighlight.Width = width + 2;
+        ReportMatchHighlight.Height = startRect.Height + 2;
+        ReportMatchHighlight.Visibility = Visibility.Visible;
     }
 
     private void UpdateReportPreviewText()
@@ -1252,6 +1420,7 @@ public partial class MainWindow : Window
         _reportMatches = [];
         _reportMatchIndex = -1;
         ReportSearchCountText.Text = "0 / 0";
+        if (ReportMatchHighlight is not null) ReportMatchHighlight.Visibility = Visibility.Collapsed;
     }
 
     private void Window_DragEnter(object sender, DragEventArgs e)
@@ -1306,9 +1475,10 @@ public partial class MainWindow : Window
         }
         else
         {
-            string msg = IsJapanese ? "一度に選べる対象は 1 つだけです。" : "Select exactly one target at a time.";
-            SetStatusNotification(msg, "WarnBrush");
-            ShowImportantNotice(msg, "WarnTintBrush", "WarnBrush");
+            SetStatusNotification(
+                IsJapanese ? "一度に選べる対象は 1 つだけです。" : "Select exactly one target at a time.",
+                "WarnBrush");
+            ShowNotice(NoticeKind.MultipleDrop);
         }
     }
 
@@ -1327,18 +1497,25 @@ public partial class MainWindow : Window
         FilesNav.IsChecked = page == UiPage.Files;
         ReportNav.IsChecked = page == UiPage.Report;
 
-        UIElement activeRoot = page switch
+        int pageIndex = (int)page;
+        if (_pageLayoutDirty[pageIndex])
         {
-            UiPage.Files => FilesPage,
-            UiPage.Report => ReportPage,
-            _ => OverviewPage
-        };
-        InvalidateVisualSubtree(activeRoot);
+            _pageLayoutDirty[pageIndex] = false;
+            UIElement activeRoot = page switch
+            {
+                UiPage.Files => FilesPage,
+                UiPage.Report => ReportPage,
+                _ => OverviewPage
+            };
+            InvalidateVisualSubtree(activeRoot);
+        }
         UpdatePrimaryButtonHierarchy();
     }
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.ImeProcessed) return;
+
         UiShortcutAction action = UiSessionState.ResolveShortcut(
             e.Key,
             e.SystemKey,
@@ -1375,8 +1552,7 @@ public partial class MainWindow : Window
                 Cancel_Click(this, new RoutedEventArgs());
                 break;
             case UiShortcutAction.ClosePostureDrawer:
-                PostureDrawer.Visibility = Visibility.Collapsed;
-                UpdateSecurityPostureDisplays();
+                ClosePostureDrawer();
                 break;
             case UiShortcutAction.CloseReportSearch:
                 SetReportSearchOpen(false);
@@ -1407,13 +1583,13 @@ public partial class MainWindow : Window
         ApplyLanguage();
         if (_result is not null)
         {
-            // Preserve current Files search, risk filter, and selected file across language switch.
+            // Preserve current Files search, risk filter, sort order, and selected file across language switch.
             ShowResult(_result, resetFilters: false);
-            if (_showingLookupDisclosure)
+            if (_activeNoticeKind == NoticeKind.LookupDisclosure)
             {
-                string disclosure = UiFormatters.LookupUrlCopiedDisclosure(IsJapanese);
-                SetStatusNotification(disclosure, "WarnBrush");
-                ShowImportantNotice(disclosure, "WarnTintBrush", "WarnBrush");
+                SetStatusNotification(
+                    IsJapanese ? "照会 URL をコピーしました（上の注意を確認）" : "Lookup URL copied — see disclosure above",
+                    "WarnBrush");
             }
         }
         else
@@ -1437,13 +1613,18 @@ public partial class MainWindow : Window
         {
             Resources[key] = (double)Application.Current.FindResource(key) - (step * delta);
         }
-        InvalidateFilterButtonsMeasure();
+        MarkAllPagesLayoutDirty();
     }
 
-    private void InvalidateFilterButtonsMeasure()
+    private void MarkAllPagesLayoutDirty()
     {
-        if (FileFilterPanel is null) return;
-        InvalidateVisualSubtree(FileFilterPanel);
+        _pageLayoutDirty[0] = true;
+        _pageLayoutDirty[1] = true;
+        _pageLayoutDirty[2] = true;
+        if (FileFilterPanel is not null)
+        {
+            InvalidateVisualSubtree(FileFilterPanel);
+        }
     }
 
     private static void InvalidateVisualSubtree(DependencyObject root)
@@ -1525,7 +1706,16 @@ public partial class MainWindow : Window
         LowFilterLabel.Text = ja ? "低" : "Low";
         ClearFilterLabel.Text = ja ? "所見なし" : "Clear";
         IncompleteFilterLabel.Text = ja ? "未完了" : "Incomplete";
-        InvalidateFilterButtonsMeasure();
+        MarkAllPagesLayoutDirty();
+
+        AutomationProperties.SetName(FileGrid, ja ? "調査ファイル一覧" : "Inspected files table");
+        AutomationProperties.SetName(FilesSplitter, ja ? "ファイル一覧と詳細の境界を調整" : "Resize files list and inspector");
+        AutomationProperties.SetName(InspectorFilePathBox, ja ? "選択ファイルの相対パス" : "Selected file relative path");
+        AutomationProperties.SetName(InspectorSha256Box, ja ? "選択ファイルの SHA-256 ハッシュ" : "Selected file SHA-256 digest");
+        AutomationProperties.SetName(SpotlightFilePathBox, ja ? "最優先確認ファイルの相対パス" : "Spotlight file relative path");
+        AutomationProperties.SetName(SpotlightSha256Box, ja ? "最優先確認ファイルの SHA-256 ハッシュ" : "Spotlight file SHA-256 digest");
+        AutomationProperties.SetName(CompactSingleFileSha256Box, ja ? "対象ファイルの SHA-256 ハッシュ" : "Target file SHA-256 digest");
+        AutomationProperties.SetName(ReportPreviewText, ja ? "調査レポート本文" : "Inspection report preview");
 
         FileSearchHintText.Text = ja ? "ファイル名・種類・署名を検索" : "Search file, type, signature, or finding";
         string searchTip = ja ? "ファイル名、種類、署名、署名者、所見を検索" : "Search file name, type, signature, signer, or finding";
@@ -1572,6 +1762,11 @@ public partial class MainWindow : Window
         UpdateSecurityPostureDisplays();
         UpdatePrimaryButtonHierarchy();
 
+        if (_activeNoticeKind != NoticeKind.None)
+        {
+            ShowNotice(_activeNoticeKind);
+        }
+
         if (_result is null)
         {
             ClearReportPreview();
@@ -1582,7 +1777,7 @@ public partial class MainWindow : Window
     private void RenderPhasePresentation()
     {
         bool ja = IsJapanese;
-        UpdateTargetPresentation();
+        bool targetPresent = UpdateTargetPresentation();
 
         switch (_state.Phase)
         {
@@ -1612,10 +1807,22 @@ public partial class MainWindow : Window
                 break;
 
             case UiPhase.Ready:
-                IdleHeaderText.Foreground = GetBrush("TextBrush");
-                SetStatusNotification(
-                    ja ? "準備完了 — 対象は実行しません（F5 で調査開始）" : "Ready — target will not be executed (F5 to inspect)",
-                    "MutedBrush");
+                if (!targetPresent)
+                {
+                    IdleHeaderText.Foreground = GetBrush("WarnBrush");
+                    IdleInspectButton.IsEnabled = false;
+                    InspectButton.IsEnabled = false;
+                    SetStatusNotification(
+                        ja ? "対象が見つかりません。選び直してください。" : "The target no longer exists. Select it again.",
+                        "WarnBrush");
+                }
+                else
+                {
+                    IdleHeaderText.Foreground = GetBrush("TextBrush");
+                    SetStatusNotification(
+                        ja ? "準備完了 — 対象は実行しません（F5 で調査開始）" : "Ready — target will not be executed (F5 to inspect)",
+                        "MutedBrush");
+                }
                 break;
 
             case UiPhase.Scanning:
@@ -1632,6 +1839,9 @@ public partial class MainWindow : Window
             case UiPhase.Cancelling:
                 IdleHeaderText.Foreground = GetBrush("WarnBrush");
                 IdleHeaderText.Text = ja ? "調査を停止しています…" : "Cancelling inspection…";
+                IdleSubText.Text = ja
+                    ? "実行中の読み取りが完了し次第、対象を変更せず安全に停止します。"
+                    : "Stopping safely without modifying the target as soon as the current read finishes.";
                 SetStatusNotification(
                     ja ? "調査を停止しています…" : "Cancelling inspection…",
                     "WarnBrush");
@@ -1676,16 +1886,17 @@ public partial class MainWindow : Window
         CloseButton.ToolTip = ja ? "閉じる" : "Close";
     }
 
-    private void UpdateTargetPresentation()
+    private bool UpdateTargetPresentation()
     {
         bool ja = IsJapanese;
-        if (_overrideTargetLeaf is not null)
+        if (_result is not null)
         {
-            TargetPillIcon.Data = _overrideTargetIsDirectory ? FolderIconGeometry : FileIconGeometry;
-            TargetPillText.Text = SecurityPolicy.SanitizeText(_overrideTargetLeaf, 256);
+            string displayName = String.IsNullOrWhiteSpace(_result.TargetName) ? "target" : _result.TargetName;
+            TargetPillIcon.Data = _result.TargetWasDirectory ? FolderIconGeometry : FileIconGeometry;
+            TargetPillText.Text = SecurityPolicy.SanitizeText(displayName, 256);
             TargetPillText.Foreground = GetBrush("TextBrush");
             TargetPillText.ToolTip = null;
-            return;
+            return true;
         }
 
         string? selected = _state.SelectedTargetPath;
@@ -1697,7 +1908,7 @@ public partial class MainWindow : Window
                 : (ja ? "対象未選択" : "No target");
             TargetPillText.Foreground = GetBrush(_state.Phase == UiPhase.Blocked ? "WarnBrush" : "MutedBrush");
             TargetPillText.ToolTip = null;
-            return;
+            return false;
         }
 
         bool isFile = File.Exists(selected);
@@ -1710,12 +1921,14 @@ public partial class MainWindow : Window
             IdleHeaderText.Text = ja ? "対象が見つかりません" : "Target not found";
             IdleTargetLeafText.Visibility = Visibility.Collapsed;
             IdleSubText.Text = ja ? "ファイルまたはフォルダーを選び直してください。" : "Select the file or folder again.";
-            return;
+            return false;
         }
 
-        string leaf = SecurityPolicy.SanitizeText(
-            isFile ? Path.GetFileName(selected) : new DirectoryInfo(selected).Name,
-            256);
+        string trimmed = Path.TrimEndingDirectorySeparator(selected);
+        string rawLeaf = Path.GetFileName(trimmed);
+        if (String.IsNullOrWhiteSpace(rawLeaf)) rawLeaf = "target";
+        string leaf = SecurityPolicy.SanitizeText(rawLeaf, 256);
+
         TargetPillIcon.Data = isFile ? FileIconGeometry : FolderIconGeometry;
         TargetPillText.Text = leaf;
         TargetPillText.Foreground = GetBrush("TextBrush");
@@ -1733,6 +1946,7 @@ public partial class MainWindow : Window
                 ? "「調査開始」または F5 で静的調査を始めます。結果は安全保証ではなく確認優先度を示します。"
                 : "Choose Inspect or press F5 to run static inspection. Results prioritize review rather than guaranteeing safety.";
         }
+        return true;
     }
 
     private void PopulateIdleScopeCards()
@@ -1755,9 +1969,9 @@ public partial class MainWindow : Window
                 ja ? "Authenticode 署名のローカル検証、Zone.Identifier、入手元ホストを記録します。"
                    : "Verifies Authenticode signatures offline and reads Zone.Identifier and source host metadata."),
             new(
-                ja ? "書庫・ショートカット構造" : "Archive and shortcut structure",
-                ja ? "ZIP 内部・入れ子書庫・予算後の未確認件数、LNK ショートカットの起動先と引数を解析します。"
-                   : "Inspects ZIP layout, nested archives, unexamined tail counts, and LNK targets/arguments.")
+                ja ? "書庫・OLE・ショートカット構造" : "Archive, OLE, and shortcut structure",
+                ja ? "ZIP 内部・入れ子書庫・OLE 複合ファイル（MSI / 旧 Office）・LNK の起動先と引数を解析します。"
+                   : "Inspects ZIP/nested archives, OLE compound files (MSI/legacy Office), and LNK targets/arguments.")
         };
 
         string baselineText = ja
@@ -1790,7 +2004,6 @@ public partial class MainWindow : Window
         (int enforced, int required, int reinfEnforced, int reinfTotal) = GetPostureCounts();
         string shortCount = $"{enforced.ToString(CultureInfo.InvariantCulture)}/{required.ToString(CultureInfo.InvariantCulture)} +{reinfEnforced.ToString(CultureInfo.InvariantCulture)}";
 
-        IdleSecurityBadgeText.Text = ja ? $"防御 {shortCount}" : $"Baseline {shortCount}";
         string profile = _result is not null && !String.IsNullOrWhiteSpace(_result.SecurityProfile)
             ? _result.SecurityProfile
             : SecurityPosture.ProfileId;
@@ -1802,8 +2015,8 @@ public partial class MainWindow : Window
         DrawerPostureBodyText.Text = postureDetail;
         DrawerScopeTitleText.Text = ja ? "調査するもの・しないこと" : "Scope and boundaries";
         DrawerScopeBodyText.Text = ja
-            ? "調査: SHA-256 / オフライン署名 / Zone・入手元 / 実形式・拡張子偽装 / 先頭 8 MiB エントロピー / 上限付き能力語 / ZIP・LNK 構造。\nしないこと: 対象実行・変更・隔離・アップロード・パケット取得・他プロセスメモリ読取。"
-            : "Inspects: SHA-256, offline signature, Zone/origin, true format & extension mismatch, first-8-MiB entropy, bounded capabilities, ZIP/LNK layout.\nNever: execute, modify, quarantine, upload, capture packets, or read other processes.";
+            ? "調査: SHA-256 / オフライン署名 / Zone・入手元 / 実形式・拡張子偽装 / 先頭 8 MiB エントロピー / 上限付き能力語 / ZIP・OLE 複合ファイル・LNK 構造。\nしないこと: 対象実行・変更・隔離・アップロード・パケット取得・他プロセスメモリ読取。"
+            : "Inspects: SHA-256, offline signature, Zone/origin, true format & extension mismatch, first-8-MiB entropy, bounded capabilities, ZIP/OLE/LNK layout.\nNever: execute, modify, quarantine, upload, capture packets, or read other processes.";
 
         Version version = typeof(MainWindow).Assembly.GetName().Version ?? new Version(0, 15, 0);
         string productVersion = $"{version.Major.ToString(CultureInfo.InvariantCulture)}.{version.Minor.ToString(CultureInfo.InvariantCulture)}.{Math.Max(0, version.Build).ToString(CultureInfo.InvariantCulture)}";
@@ -1842,18 +2055,59 @@ public partial class MainWindow : Window
 
     private void PostureToggle_Click(object sender, RoutedEventArgs e)
     {
-        PostureDrawer.Visibility = PostureDrawer.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
-        UpdateSecurityPostureDisplays();
+        if (PostureDrawer.Visibility == Visibility.Visible)
+        {
+            ClosePostureDrawer();
+        }
+        else
+        {
+            PostureDrawer.Visibility = Visibility.Visible;
+            UpdateSecurityPostureDisplays();
+        }
     }
 
-    private void ClosePostureDrawer_Click(object sender, RoutedEventArgs e)
+    private void ClosePostureDrawer_Click(object sender, RoutedEventArgs e) => ClosePostureDrawer();
+
+    private void ClosePostureDrawer()
     {
         PostureDrawer.Visibility = Visibility.Collapsed;
         UpdateSecurityPostureDisplays();
+        PostureToggleButton.Focus();
     }
 
-    private void ShowImportantNotice(string message, string bgKey, string fgKey)
+    private void ShowNotice(NoticeKind kind)
     {
+        _activeNoticeKind = kind;
+        bool ja = IsJapanese;
+        (string message, string bgKey, string fgKey) = kind switch
+        {
+            NoticeKind.LookupDisclosure => (UiFormatters.LookupUrlCopiedDisclosure(ja), "WarnTintBrush", "WarnBrush"),
+            NoticeKind.BlockedTarget => (
+                ja ? "安全上の理由で、ネットワーク経路・リンク・代替データストリームは対象にできません。"
+                   : "For safety, network paths, links, and alternate data streams cannot be inspected.",
+                "WarnTintBrush", "WarnBrush"),
+            NoticeKind.SaveFailed => (
+                ja ? "安全上の理由で保存できませんでした" : "The report could not be saved safely",
+                "DangerTintBrush", "DangerBrush"),
+            NoticeKind.ClipboardUnavailable => (
+                ja ? "クリップボードを使用できませんでした" : "The clipboard is currently unavailable",
+                "WarnTintBrush", "WarnBrush"),
+            NoticeKind.MultipleDrop => (
+                ja ? "一度に選べる対象は 1 つだけです。" : "Select exactly one target at a time.",
+                "WarnTintBrush", "WarnBrush"),
+            NoticeKind.ScanError => (
+                ja ? "調査を完了できませんでした。対象は変更せず停止しました。対象の状態を確認してやり直してください。"
+                   : "Inspection could not be completed. Stopped without modifying the target; verify the target and try again.",
+                "DangerTintBrush", "DangerBrush"),
+            _ => (String.Empty, "WarnTintBrush", "WarnBrush")
+        };
+
+        if (String.IsNullOrEmpty(message))
+        {
+            DismissImportantNotice();
+            return;
+        }
+
         ImportantNoticeBanner.Background = GetBrush(bgKey);
         ImportantNoticeText.Foreground = GetBrush(fgKey);
         ImportantNoticeText.Text = message;
@@ -1863,7 +2117,7 @@ public partial class MainWindow : Window
 
     private void DismissImportantNotice()
     {
-        _showingLookupDisclosure = false;
+        _activeNoticeKind = NoticeKind.None;
         ImportantNoticeBanner.Visibility = Visibility.Collapsed;
     }
 
@@ -1871,9 +2125,8 @@ public partial class MainWindow : Window
 
     private void SetStatusNotification(string message, string brushKey)
     {
-        _lastStatusBrushKey = brushKey;
         StatusNotificationText.Text = message;
-        StatusNotificationText.Foreground = GetBrush(_lastStatusBrushKey);
+        StatusNotificationText.Foreground = GetBrush(brushKey);
         RaiseLiveRegionChanged(StatusNotificationText);
     }
 

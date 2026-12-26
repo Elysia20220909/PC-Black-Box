@@ -29,11 +29,13 @@
         <SolidColorBrush x:Key="TextBrush" Color="{StaticResource TextColor}" />
         <SolidColorBrush x:Key="MutedBrush" Color="#9EA9B8" />
 
-        <!-- Single-responsibility color: Physical keycap primary (17.2:1) vs #FACD00 active needle/focus/brand mark -->
-        <SolidColorBrush x:Key="PrimaryKeyBrush" Color="#F2F4F8" />
-        <SolidColorBrush x:Key="OnPrimaryBrush" Color="#0D1015" />
-        <SolidColorBrush x:Key="AccentBrush" Color="#FACD00" />
-        <SolidColorBrush x:Key="OnAccentBrush" Color="#0D1015" />
+        <!-- Single-responsibility color: Physical keycap primary (17.31:1) vs #FACD00 active needle/focus/brand mark -->
+        <Color x:Key="AccentColor">#FACD00</Color>
+        <Color x:Key="OnAccentColor">#0D1015</Color>
+        <SolidColorBrush x:Key="PrimaryKeyBrush" Color="{StaticResource TextColor}" />
+        <SolidColorBrush x:Key="OnPrimaryBrush" Color="{StaticResource OnAccentColor}" />
+        <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource AccentColor}" />
+        <SolidColorBrush x:Key="OnAccentBrush" Color="{StaticResource OnAccentColor}" />
 
         <!-- Interaction overlays -->
         <SolidColorBrush x:Key="HoverBrush" Color="#FFFFFF" />
@@ -425,7 +427,8 @@
             <Setter Property="Padding" Value="8,0" />
             <Setter Property="MinHeight" Value="28" />
             <Setter Property="CaretBrush" Value="{StaticResource AccentBrush}" />
-            <Setter Property="SelectionBrush" Value="{StaticResource SelectedBrush}" />
+            <Setter Property="SelectionBrush" Value="{StaticResource InfoBrush}" />
+            <Setter Property="SelectionOpacity" Value="0.45" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="FontSize" Value="{DynamicResource CaptionSize}" />
             <Setter Property="Template">
@@ -462,7 +465,8 @@
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="CaretBrush" Value="{StaticResource AccentBrush}" />
-            <Setter Property="SelectionBrush" Value="{StaticResource SelectedBrush}" />
+            <Setter Property="SelectionBrush" Value="{StaticResource InfoBrush}" />
+            <Setter Property="SelectionOpacity" Value="0.45" />
             <Setter Property="FontSize" Value="{DynamicResource CaptionSize}" />
             <Setter Property="TextWrapping" Value="Wrap" />
             <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />

@@ -15,25 +15,37 @@ internal static class WindowChromeHelper
     private const int DwmwaBorderColor = 34;
     private const int DwmwcpRound = 2;
 
-    internal static bool TryApplyDarkFrame(IntPtr hwnd, uint borderColorBgr = 0x0042342B)
+    internal static bool TryApplyDarkFrame(IntPtr hwnd, uint borderColorBgr)
     {
         if (hwnd == IntPtr.Zero) return false;
 
         try
         {
+            bool applied = false;
             int enabled = 1;
             int hr = DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkMode, ref enabled, sizeof(int));
-            if (hr != 0)
+            if (hr == 0)
             {
-                _ = DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkModeBefore20H1, ref enabled, sizeof(int));
+                applied = true;
+            }
+            else if (DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkModeBefore20H1, ref enabled, sizeof(int)) == 0)
+            {
+                applied = true;
             }
 
             int corner = DwmwcpRound;
-            _ = DwmSetWindowAttribute(hwnd, DwmwaWindowCornerPreference, ref corner, sizeof(int));
+            if (DwmSetWindowAttribute(hwnd, DwmwaWindowCornerPreference, ref corner, sizeof(int)) == 0)
+            {
+                applied = true;
+            }
 
             int borderColor = unchecked((int)borderColorBgr);
-            _ = DwmSetWindowAttribute(hwnd, DwmwaBorderColor, ref borderColor, sizeof(int));
-            return true;
+            if (DwmSetWindowAttribute(hwnd, DwmwaBorderColor, ref borderColor, sizeof(int)) == 0)
+            {
+                applied = true;
+            }
+
+            return applied;
         }
         catch
         {

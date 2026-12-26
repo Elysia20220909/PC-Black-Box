@@ -301,22 +301,7 @@
                                             <RowDefinition Height="Auto" />
                                             <RowDefinition Height="*" />
                                         </Grid.RowDefinitions>
-                                        <DockPanel>
-                                            <TextBlock x:Name="ScopeNeverTitleText" Text="しないこと・防御境界" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
-                                            <Border Background="{StaticResource GoodTintBrush}"
-                                                    BorderBrush="{StaticResource BorderSubtleBrush}"
-                                                    BorderThickness="1"
-                                                    CornerRadius="{StaticResource ChipCorner}"
-                                                    Padding="7,2"
-                                                    HorizontalAlignment="Right"
-                                                    VerticalAlignment="Center">
-                                                <TextBlock x:Name="IdleSecurityBadgeText"
-                                                           Text="防御 16/16 +3"
-                                                           FontFamily="Consolas"
-                                                           FontSize="{DynamicResource CaptionSize}"
-                                                           Foreground="{StaticResource GoodBrush}" />
-                                            </Border>
-                                        </DockPanel>
+                                        <TextBlock x:Name="ScopeNeverTitleText" Text="しないこと・防御境界" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
                                         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,8,0,0">
                                             <ItemsControl x:Name="IdleBoundaryList">
                                                 <ItemsControl.ItemTemplate>
@@ -810,6 +795,7 @@
                                       SelectionMode="Single"
                                       SelectionUnit="FullRow"
                                       FontSize="{DynamicResource CaptionSize}"
+                                      Sorting="FileGrid_Sorting"
                                       SelectionChanged="FileGrid_SelectionChanged">
                                 <DataGrid.Resources>
                                     <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="{StaticResource SelectedColor}" />
@@ -915,7 +901,8 @@
                                                                FontWeight="SemiBold"
                                                                Foreground="{StaticResource WarnBrush}"
                                                                Visibility="{Binding IncompleteVisibility}"
-                                                               ToolTip="{Binding IncompleteTooltip}" />
+                                                               ToolTip="{Binding IncompleteTooltip}"
+                                                               AutomationProperties.Name="{Binding IncompleteTooltip}" />
                                                 </StackPanel>
                                             </DataTemplate>
                                         </DataGridTemplateColumn.CellTemplate>
@@ -955,7 +942,7 @@
                                         </DataGridTextColumn.ElementStyle>
                                     </DataGridTextColumn>
 
-                                    <DataGridTemplateColumn x:Name="SignatureColumn" Header="署名" SortMemberPath="SignatureStatus" Width="100">
+                                    <DataGridTemplateColumn x:Name="SignatureColumn" Header="署名" SortMemberPath="LocalizedSignature" Width="100">
                                         <DataGridTemplateColumn.CellTemplate>
                                             <DataTemplate>
                                                 <TextBlock Text="{Binding LocalizedSignature}"
@@ -1095,15 +1082,10 @@
                                                     </Grid>
                                                 </Border>
 
-                                                <!-- Compact 1-line structured selectable metadata (2 cols in compact bottom pane, 1 col in wide side pane) -->
-                                                <ItemsControl x:Name="InspectorFieldsList">
-                                                    <ItemsControl.ItemsPanel>
-                                                        <ItemsPanelTemplate>
-                                                            <UniformGrid Columns="{Binding InspectorFieldColumns, RelativeSource={RelativeSource AncestorType=Window}}" />
-                                                        </ItemsPanelTemplate>
-                                                    </ItemsControl.ItemsPanel>
-                                                    <ItemsControl.ItemTemplate>
-                                                        <DataTemplate>
+                                                <!-- Natural-height structured selectable metadata (2 cols in compact bottom pane, 1 col in wide side pane) -->
+                                                <Grid>
+                                                    <Grid.Resources>
+                                                        <DataTemplate x:Key="InspectorFieldTemplate">
                                                             <Grid Margin="0,2,12,2">
                                                                 <Grid.ColumnDefinitions>
                                                                     <ColumnDefinition Width="78" />
@@ -1122,8 +1104,14 @@
                                                                          VerticalAlignment="Top" />
                                                             </Grid>
                                                         </DataTemplate>
-                                                    </ItemsControl.ItemTemplate>
-                                                </ItemsControl>
+                                                    </Grid.Resources>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition x:Name="InspectorFieldsColRight" Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <ItemsControl x:Name="InspectorFieldsLeft" Grid.Column="0" ItemTemplate="{StaticResource InspectorFieldTemplate}" />
+                                                    <ItemsControl x:Name="InspectorFieldsRight" Grid.Column="1" ItemTemplate="{StaticResource InspectorFieldTemplate}" />
+                                                </Grid>
                                             </StackPanel>
                                         </StackPanel>
                                     </ScrollViewer>
@@ -1212,20 +1200,44 @@
                             </Grid>
                         </Border>
 
-                        <TextBox x:Name="ReportPreviewText"
-                                 Grid.Row="3"
-                                 IsReadOnly="True"
-                                 AcceptsReturn="True"
-                                 TextWrapping="NoWrap"
-                                 VerticalScrollBarVisibility="Auto"
-                                 HorizontalScrollBarVisibility="Auto"
-                                 Style="{StaticResource FilterTextBox}"
-                                 Background="{StaticResource PanelBrush}"
-                                 BorderBrush="{StaticResource BorderBrush}"
-                                 VerticalContentAlignment="Stretch"
-                                 Padding="12"
-                                 FontFamily="Consolas"
-                                 Text="調査完了後にレポートが表示されます。" />
+                        <Grid Grid.Row="3">
+                            <TextBox x:Name="ReportPreviewText"
+                                     IsReadOnly="True"
+                                     AcceptsReturn="True"
+                                     TextWrapping="NoWrap"
+                                     VerticalScrollBarVisibility="Auto"
+                                     HorizontalScrollBarVisibility="Auto"
+                                     IsInactiveSelectionHighlightEnabled="True"
+                                     Style="{StaticResource FilterTextBox}"
+                                     Background="{StaticResource PanelBrush}"
+                                     BorderBrush="{StaticResource BorderBrush}"
+                                     SelectionBrush="{StaticResource AccentBrush}"
+                                     SelectionTextBrush="{StaticResource OnAccentBrush}"
+                                     SelectionOpacity="0.85"
+                                     VerticalContentAlignment="Stretch"
+                                     Padding="12"
+                                     FontFamily="Consolas"
+                                     ScrollViewer.ScrollChanged="ReportPreviewText_ScrollChanged"
+                                     SizeChanged="ReportPreviewText_SizeChanged"
+                                     Text="調査完了後にレポートが表示されます。">
+                                <TextBox.Resources>
+                                    <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="{StaticResource AccentColor}" />
+                                    <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightTextBrushKey}" Color="{StaticResource OnAccentColor}" />
+                                </TextBox.Resources>
+                            </TextBox>
+                            <Canvas x:Name="ReportMatchCanvas"
+                                    Margin="1"
+                                    ClipToBounds="True"
+                                    IsHitTestVisible="False">
+                                <Border x:Name="ReportMatchHighlight"
+                                        Background="{StaticResource AccentBrush}"
+                                        BorderBrush="{StaticResource AccentBrush}"
+                                        BorderThickness="0,0,0,2"
+                                        CornerRadius="2"
+                                        Opacity="0.32"
+                                        Visibility="Collapsed" />
+                            </Canvas>
+                        </Grid>
                     </Grid>
                 </Grid>
 

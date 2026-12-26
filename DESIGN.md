@@ -89,7 +89,7 @@ Windows 11 向けのオフライン・フォレンジック検査ツールとし
 | 言語切替ボタン | `English`（英語へ切替） | `日本語`（日本語へ切替） |
 | 重大度チップ | `危険` / `注意` / `良好` / `情報` | `Danger` / `Watch` / `Clear` / `Info` |
 | リスク絞り込み | `すべて` / `高` / `確認` / `低` / `所見なし` / `未完了` | `All` / `High` / `Review` / `Low` / `Clear` / `Incomplete` |
-| 署名表示 | `✓ 有効` / `未署名` / `対象外` / `信頼なし` / `改ざん疑い` / `失効` / `期限切れ` / `確認失敗` | `✓ Valid` / `Not signed` / `Not checked` など |
+| 署名表示 | `✓ 有効` / `未署名` / `対象外` / `信頼なし` / `改ざん疑い` / `失効` / `期限切れ` / `確認失敗` / `判定不能` | `✓ Valid` / `Not signed` / `Not checked` / `Not trusted` / `Hash mismatch` / `Revoked` / `Expired` / `Check failed` / `Indeterminate` |
 | レポート見出し | `調査レポート（環境パス除外済み）`（「匿名化」は使わない） | `Inspection report (local paths excluded)` |
 | 照会 URL 開示 | VirusTotal へのハッシュ送信と Windows クリップボード履歴を明示 | Discloses VirusTotal hash transmission and Windows clipboard history |
 
@@ -106,6 +106,7 @@ Windows 11 向けのオフライン・フォレンジック検査ツールとし
 | 箇所 | 内容 |
 | --- | --- |
 | `ToolTip` と OS ファイル選択ダイアログ | Windows 標準の描画・文字サイズを使うため、アプリ内の文字サイズ切替やダーク配色には連動しない場合があります（実機未確認） |
+| Windows ハイコントラストテーマ | `SystemParameters.HighContrast` 検出時はウィンドウ外枠を 2px の強調枠へ切り替えますが、全トークンのシステムカラー辞書置換までは未実装です（実機未確認） |
 
 ## 参考にした一次資料
 

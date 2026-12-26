@@ -37,6 +37,17 @@ internal enum UiPrimaryAction
     SaveJson
 }
 
+internal enum NoticeKind
+{
+    None,
+    LookupDisclosure,
+    BlockedTarget,
+    SaveFailed,
+    ClipboardUnavailable,
+    MultipleDrop,
+    ScanError
+}
+
 internal enum UiShortcutAction
 {
     None,
@@ -191,19 +202,20 @@ internal sealed class UiSessionState
             return shift ? UiShortcutAction.OpenFolder : UiShortcutAction.OpenFile;
         }
 
-        if (control && !alt && effectiveKey == Key.F)
+        if (control && !alt && !shift && effectiveKey == Key.F)
         {
             return activePage == UiPage.Report
                 ? UiShortcutAction.ToggleReportSearch
                 : UiShortcutAction.FocusFileSearch;
         }
 
-        if ((effectiveKey == Key.F5 || (control && !alt && effectiveKey == Key.Enter)) && canInspect)
+        if (((modifiers == ModifierKeys.None && effectiveKey == Key.F5) ||
+             (control && !alt && !shift && effectiveKey == Key.Enter)) && canInspect)
         {
             return UiShortcutAction.StartInspect;
         }
 
-        if (effectiveKey == Key.Escape)
+        if (modifiers == ModifierKeys.None && effectiveKey == Key.Escape)
         {
             if (isBusy) return UiShortcutAction.CancelScan;
             if (postureDrawerOpen) return UiShortcutAction.ClosePostureDrawer;
@@ -212,10 +224,10 @@ internal sealed class UiSessionState
             return UiShortcutAction.None;
         }
 
-        if (control && !alt && (effectiveKey == Key.D1 || effectiveKey == Key.NumPad1)) return UiShortcutAction.ShowOverview;
-        if (control && !alt && (effectiveKey == Key.D2 || effectiveKey == Key.NumPad2)) return UiShortcutAction.ShowFiles;
-        if (control && !alt && (effectiveKey == Key.D3 || effectiveKey == Key.NumPad3)) return UiShortcutAction.ShowReport;
-        if (alt && !control && effectiveKey == Key.L) return UiShortcutAction.ToggleLanguage;
+        if (control && !alt && !shift && (effectiveKey == Key.D1 || effectiveKey == Key.NumPad1)) return UiShortcutAction.ShowOverview;
+        if (control && !alt && !shift && (effectiveKey == Key.D2 || effectiveKey == Key.NumPad2)) return UiShortcutAction.ShowFiles;
+        if (control && !alt && !shift && (effectiveKey == Key.D3 || effectiveKey == Key.NumPad3)) return UiShortcutAction.ShowReport;
+        if (alt && !control && !shift && effectiveKey == Key.L) return UiShortcutAction.ToggleLanguage;
 
         return UiShortcutAction.None;
     }
@@ -237,8 +249,15 @@ internal static class UiFormatters
         {
             return raw switch
             {
-                "NotSigned" => "Not signed",
                 "Valid" => "✓ Valid",
+                "NotSigned" => "Not signed",
+                "Not checked" => "Not checked",
+                "HashMismatch" => "Hash mismatch",
+                "NotTrusted" => "Not trusted",
+                "NotTimeValid" => "Expired",
+                "Revoked" => "Revoked",
+                "UnknownError" or "Error" => "Check failed",
+                "Indeterminate" => "Indeterminate",
                 _ => raw
             };
         }
@@ -248,14 +267,18 @@ internal static class UiFormatters
             "Valid" => "✓ 有効",
             "NotSigned" => "未署名",
             "Not checked" => "対象外",
-            "Untrusted" => "信頼なし",
             "HashMismatch" => "改ざん疑い",
+            "NotTrusted" => "信頼なし",
+            "NotTimeValid" => "期限切れ",
             "Revoked" => "失効",
-            "Expired" => "期限切れ",
             "UnknownError" or "Error" => "確認失敗",
+            "Indeterminate" => "判定不能",
             _ => raw
         };
     }
+
+    public static bool IsSignatureWarning(string raw) => raw is
+        "HashMismatch" or "NotTrusted" or "NotTimeValid" or "Revoked" or "UnknownError" or "Error" or "Indeterminate";
 
     public static string LocalizeSeverityLabel(string severity, bool japanese) => severity switch
     {
@@ -265,7 +288,7 @@ internal static class UiFormatters
         _ => japanese ? "情報" : "Info"
     };
 
-    public static List<FileAnalysis> SortFiles(IEnumerable<FileAnalysis> files, string sortMember, bool descending)
+    public static List<FileAnalysis> SortFiles(IEnumerable<FileAnalysis> files, string sortMember, bool descending, bool japanese = false)
     {
         IOrderedEnumerable<FileAnalysis> ordered = sortMember switch
         {
@@ -275,6 +298,15 @@ internal static class UiFormatters
             nameof(FileAnalysis.Size) => descending
                 ? files.OrderByDescending(f => f.Size).ThenBy(f => f.RelativePath, StringComparer.OrdinalIgnoreCase)
                 : files.OrderBy(f => f.Size).ThenBy(f => f.RelativePath, StringComparer.OrdinalIgnoreCase),
+            nameof(FileAnalysis.FileType) => descending
+                ? files.OrderByDescending(f => f.FileType, StringComparer.OrdinalIgnoreCase).ThenBy(f => f.RelativePath, StringComparer.OrdinalIgnoreCase)
+                : files.OrderBy(f => f.FileType, StringComparer.OrdinalIgnoreCase).ThenBy(f => f.RelativePath, StringComparer.OrdinalIgnoreCase),
+            nameof(FileRowItem.LocalizedSignature) or nameof(FileAnalysis.SignatureStatus) => descending
+                ? files.OrderByDescending(f => LocalizeSignatureStatus(f.SignatureStatus, japanese), StringComparer.OrdinalIgnoreCase).ThenBy(f => f.RelativePath, StringComparer.OrdinalIgnoreCase)
+                : files.OrderBy(f => LocalizeSignatureStatus(f.SignatureStatus, japanese), StringComparer.OrdinalIgnoreCase).ThenBy(f => f.RelativePath, StringComparer.OrdinalIgnoreCase),
+            nameof(FileAnalysis.Sha256) => descending
+                ? files.OrderByDescending(f => f.Sha256, StringComparer.OrdinalIgnoreCase).ThenBy(f => f.RelativePath, StringComparer.OrdinalIgnoreCase)
+                : files.OrderBy(f => f.Sha256, StringComparer.OrdinalIgnoreCase).ThenBy(f => f.RelativePath, StringComparer.OrdinalIgnoreCase),
             _ => descending
                 ? files.OrderByDescending(f => f.RelativePath, StringComparer.OrdinalIgnoreCase)
                 : files.OrderBy(f => f.RelativePath, StringComparer.OrdinalIgnoreCase)
