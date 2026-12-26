@@ -22,6 +22,7 @@
 - **source-only。** 公開範囲にかかわらず、必要なソースだけを明示的に扱い、生成物や配布物をコミットに混ぜない。
 - **公開範囲と利用許諾を分ける。** 公開設定、アクセス権、ライセンスの追加・変更は所有者の明示承認を得る。閲覧できることを改変・再配布の許諾と見なさない。
 - **GitHub は原則 Draft PR まで。** 許可なく merge しない。
+- **画面を変える前に [DESIGN.md](DESIGN.md) を読む。** 色と文字の大きさは `App.xaml` のキーを使い、値を直接書かない。余白は DESIGN.md の刻みから選ぶ。
 
 ### 実装言語
 
@@ -60,8 +61,8 @@ Windows CI はロック復元の直後に `tests/Test-LockIntegrity.ps1` と `te
 - **昇格して起動しない。** 0.7.2 以降、管理者権限での起動は専用メッセージで拒否される
   （コマンドラインでは `PC_BLACK_BOX_ELEVATION elevated=true refusing=true`、終了コード 1）。
   ゲートを回すときに管理者ターミナルを使わないこと。
-- **古いランタイムで起動しない。** .NET 10.0.15 未満、または .NET 10 以外のメジャー版が選ばれると、
-  起動時に拒否される（コマンドラインでは `PC_BLACK_BOX_RUNTIME_FLOOR version=<検出版> minimum=10.0.15 refusing=true`、
+- **古いランタイムで起動しない。** .NET 10.0.16 未満、または .NET 10 以外のメジャー版が選ばれると、
+  起動時に拒否される（コマンドラインでは `PC_BLACK_BOX_RUNTIME_FLOOR version=<検出版> minimum=10.0.16 refusing=true`、
   終了コード 1）。`DOTNET_ROLL_FORWARD` で別のメジャー版へ繰り上げた場合も同じ。
 - exe を **CreateProcess で直接**起動すると、環境によっては拒否される。実測例:
   bash の `./PC Black Box.exe` → `Permission denied`、PowerShell の

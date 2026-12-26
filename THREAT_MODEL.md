@@ -26,7 +26,8 @@ PC Black Box gives the owner prioritized evidence about an untrusted local downl
 - Directory identity and write time are checked after enumeration and again after file inspection.
 - All loops, input sizes, filesystem entries, directory depth, retained paths, archive metadata, signature checks, text lengths, and regular-expression evaluation are bounded.
 - ZIP central-directory structure must pass bounded preflight before the standard archive parser can allocate entry objects.
-- ZIP entry bodies are read only through bounded streams and are never extracted to disk; declared size is reconciled with observed EOF. Valid nested ZIPs are recursively inspected in memory under shared depth, count, byte, entry, and time budgets, while unsupported, malformed, unread, or over-limit containers remain explicitly incomplete.
+- Every ZIP entry's local header is followed and compared with its central-directory record, because another tool may trust the header. A disagreement, or data that belongs to no entry, keeps the result incomplete. This includes packages that place data in front of the directory, such as signed APKs.
+- ZIP entry bodies are read only through bounded streams and are never extracted to disk; declared size is reconciled with observed EOF. The runtime itself stops at the declared size, so stored and deflated bodies are read past it; a Deflate64 body, which only the runtime can decode, stays explicitly incomplete. Valid nested ZIPs are recursively inspected in memory under shared depth, count, byte, entry, and time budgets, while unsupported, malformed, unread, or over-limit containers remain explicitly incomplete.
 - Top-level OLE uses a non-writable view of the existing inspection handle and strict parser validation. Lazy traversal is limited to 10,000 entries and storage depth 32; each stream is limited to 64 MiB, each file to 256 MiB, and the scan to 1 GiB of structured body reads. Parser errors, regex timeouts, and unread declared bodies retain explicit incomplete coverage. Inputs are not extracted or written back.
 - OLE and ZIP share one structured-inspection clock per file (30 seconds) and cumulative scan time (120 seconds). Limits are cooperative: a synchronous OS read or parser operation already in progress cannot be forcibly interrupted by these guards. The existing ZIP coverage fields count only ZIP body bytes; OLE reads consume the shared budget separately.
 - VBA macro bodies and Windows Installer tables/actions are not decoded. Recognized VBA names and any top-level OLE with an MSI/MSP extension retain incomplete structure. Name evidence does not identify every renamed installer, encrypted payload, or embedded format; the synthetic fixtures are not a real-world Office/MSI compatibility suite.
@@ -94,7 +95,7 @@ and reported as `unavailable` where it does not. Reinforcements are displayed, n
   The application verifies where native images may be loaded from and bounds every call around the
   inflater, but it cannot independently prove the memory safety of that runtime component. Applying .NET
   servicing updates is part of the deployment boundary. Startup refuses a runtime outside the .NET 10 line
-  or below the patch floor in `RuntimePatchFloor` (10.0.15) before any inspection mode runs; the floor is
+  or below the patch floor in `RuntimePatchFloor` (10.0.16) before any inspection mode runs; the floor is
   raised by hand when a servicing release carries security fixes.
 - A process DACL affects later access checks. Windows does not revoke a full-access handle already
   returned to a launcher or held before lockdown, so a hostile launcher is outside this boundary.
@@ -113,6 +114,7 @@ and reported as `unavailable` where it does not. Reinforcements are displayed, n
 - A local race that grows files after enumeration to exceed the cumulative read limit.
 - A folder that uses empty, unreadable, or linked entries and extreme path depth to exhaust traversal resources.
 - A ZIP that declares excessive entries or metadata, underreports central records, or embeds a fake EOCD to desynchronize parsers.
+- A ZIP whose directory and entry headers disagree, or that holds data outside its entries, so that another tool extracts something other than the inspected content.
 - A ZIP that prepends junk before the real payload, underreports an entry body as zero, hides active content behind a Windows-normalized double extension, overlaps another primary format, prefixes or deeply nests another ZIP, floods recursive containers, or places a capability term across a decompression-chunk boundary.
 - A malformed compressed stream crafted to exercise the managed archive parser or its native inflater.
 - A local low-integrity or network location attempting to inject a native image.
@@ -185,11 +187,15 @@ would break the running product, and a control that cannot stay on is worse than
   a valid nested ZIP even when its entry name has no archive extension, and preserve its full logical path.
 - `--self-test` must reject a fourth nested ZIP level, the thirty-third nested ZIP, an over-buffer nested
   ZIP, and a malformed named nested ZIP as `INCOMPLETE`, while proving that no nested entry is written beside the fixture.
-- `--self-test` must scan an entry whose central directory declares zero bytes, preserve the primary PDF
+- `--self-test` must scan a stored and a deflated entry whose central directory declares zero bytes, report
+  an honest deflated entry as complete and a Deflate64 entry as incomplete, preserve the primary PDF
   side of a PDF+ZIP polyglot, keep a malformed ZIP-like tail incomplete, recover both fixed and extensible-data
   prefixed ZIP64 records, keep disguised nested OLE/ISO/PE content incomplete, and never render an unknown
   archive-body total as fully covered. A lower-weight decoy entry must not suppress the same capability in
   a later active-content entry.
+- `--self-test` must keep honest ZIP layouts free of layout findings, including sizes that follow the body, ZIP64
+  values, and alternate names. It must report a header that disagrees with the directory, and data outside the
+  entries, as `INCOMPLETE`, also in a nested ZIP, and must finish when an entry declares an impossible size.
 - `--self-test` must prove that a shortcut is judged by the command line inside it, that a shortcut whose
   declared sizes do not fit ends the walk and reports the result as `INCOMPLETE` rather than throwing, and
   that malformed OLE stays incomplete, that well-formed storage trees are walked, and that undecoded VBA

@@ -39,7 +39,7 @@ Select a finding card with the pointer, or focus it with Tab and press Enter / S
 | Windows shortcuts | Target, arguments, working directory, hidden launch, and elevation request | Reads the `.lnk` structure without resolving or launching it |
 | PE / scripts / PDF | Capability terms related to downloading, persistence, Defender changes, process injection, hidden execution, deletion, and similar actions | Streams content only up to explicit byte and time budgets |
 | OLE compound files | Recognizes the OLE format used by MSI / MSP / legacy Office files and scans strings in the raw bytes | Does not parse the storage tree, MSI tables, or VBA, so structure remains `INCOMPLETE` |
-| ZIP / Office packages | Prefix data, polyglots, internal double extensions, active content, macros, traversal paths, extreme compression ratios, and declared-size versus observed-EOF differences | Validates boundaries before using the standard parser and never extracts entries to disk |
+| ZIP / Office packages | Prefix data, polyglots, internal double extensions, active content, macros, traversal paths, extreme compression ratios, declared-size versus observed-EOF differences, disagreements between the central directory and entry headers, and data that belongs to no entry | Validates boundaries before using the standard parser and never extracts entries to disk |
 | Nested ZIPs | Recursively inspects valid ZIP structures, including ones hidden behind another extension | Holds them in memory and stops at depth 3; unsupported, malformed, encrypted, unreadable, or over-limit interiors remain `INCOMPLETE` |
 
 PE entropy is calculated from the first 8 MiB. This does not mean that SHA-256 or capability scanning for supported formats stops after the first 8 MiB.
@@ -166,7 +166,8 @@ The design adapts ideas about code trust and strict capability boundaries emphas
 - ZIP entries are scanned without disk extraction, and valid nested ZIPs are recursively examined within shared budgets. This is neither a malware-signature engine nor a runtime sandbox.
 - Nested 7-Zip / RAR / GZip / Cabinet / OLE / ISO content, malformed ZIPs, encrypted nested ZIPs, and over-limit or unreadable nested ZIPs are not opened and remain `INCOMPLETE`.
 - A bounded prefixed ZIP / ZIP64 payload is recovered and inspected, but the prefix remains unparsed and therefore `INCOMPLETE`.
-- A ZIP polyglot with PDF / PE / script or another primary format keeps both inspection surfaces. Declared entry-body sizes are not trusted; a difference from observed EOF is reported as `INCOMPLETE`.
+- A ZIP polyglot with PDF / PE / script or another primary format keeps both inspection surfaces. Declared entry-body sizes are not trusted; a difference from observed EOF is reported as `INCOMPLETE`. A Deflate64 entry body is inspected, but it stays `INCOMPLETE` because its real end cannot be confirmed.
+- A ZIP's central directory is compared with the local header in front of each entry. A disagreement, or data that belongs to no entry, is reported as `INCOMPLETE`. Formats that place their own data in front of the central directory, such as signed APKs, are therefore `INCOMPLETE` as well. The comparison does not show what a particular tool would extract.
 - Split ZIPs, encrypted central directories, and ambiguous multiple EOCD records are warned about without internal inspection.
 - Comments in scripts can match capability terms, so every finding needs context.
 - VirusTotal and other external reputation sources, multiple antivirus engines, cloud-known hashes, and dynamic analysis are not included.

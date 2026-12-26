@@ -11,8 +11,8 @@ Checked on 2026-09-10. This is a status record, not a license agreement, legal a
 | 項目 / Item | 確認した状態 / Verified status |
 |---|---|
 | Repository | `Elysia20220909/PC-Black-Box` is public |
-| Published release | `v0.14.0-preview.1` is the current published prerelease. `v0.13.0-preview.1` remains published as an earlier prerelease |
-| Release source | `v0.14.0-preview.1`: `d20a384ededc2703e6c3d9620c5408ddb43317c9` on main, built by the release workflow, unsigned. `v0.13.0-preview.1`: `831eb7fba4e2c7eb0a434d5e3a2240a0ee3a0c97` from PR #19; not merged into main |
+| Published release | `v0.15.0-preview.1` is the current published prerelease. `v0.14.0-preview.1` and `v0.13.0-preview.1` remain published as earlier prereleases |
+| Release source | `v0.15.0-preview.1`: `313fc7624661a6711f4c007e5bbb30b6a25bfc1f` on main, built by the release workflow, unsigned. `v0.14.0-preview.1`: `d20a384ededc2703e6c3d9620c5408ddb43317c9` on main, built by the release workflow, unsigned. `v0.13.0-preview.1`: `831eb7fba4e2c7eb0a434d5e3a2240a0ee3a0c97` from PR #19; not merged into main |
 | Documentation base | main 0.12.0, `6e37910e15d646b9590832da3a2ba37fc9008a4c`; application code unchanged since `2278b0feeed7aad47a80624b9f7813c4a61c439f` |
 | Planned name | StillLens; the repository URL, EXE/DLL names, and settings location are unchanged |
 | Application license | MIT License on main. It replaced the custom noncommercial terms from PR #20. The existing ZIP still bundles the terms it was packaged with |
@@ -59,6 +59,10 @@ This table describes the published 0.13.0-preview.1, not main's dependency set. 
 2026-11-29に確認した公開済み0.14.0-preview.1のZIPは、OpenMcdf 3.4.0と、Microsoft.Windows.SDK.NET.Ref 10.0.17763.57由来の上表と同じ2つのSDK DLLを同梱しています。そのZIPの `THIRD-PARTY-NOTICES.md` はOpenMcdfだけを記載し、`licenses/` ディレクトリはありません。apphostの元パッケージの版は未確認です。現在のmainの記載は[THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)を参照してください。
 
 Checked on 2026-11-29: the published 0.14.0-preview.1 ZIP bundles OpenMcdf 3.4.0 and the same two SDK DLLs as the table, from Microsoft.Windows.SDK.NET.Ref 10.0.17763.57. Its `THIRD-PARTY-NOTICES.md` lists only OpenMcdf, and it has no `licenses/` directory. The apphost's source package version has not been verified. See [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) for main.
+
+2026-12-26に確認した公開済み0.15.0-preview.1のZIPは、OpenMcdf 3.4.0と、Microsoft.Windows.SDK.NET.Ref 10.0.17763.87由来の `Microsoft.Windows.SDK.NET.dll` と `WinRT.Runtime.dll` を同梱しています。この3つのDLLは、各パッケージ内のファイルとバイト単位で一致しました。`PC Black Box.exe` は、Microsoft.NETCore.App.Host.win-x64 10.0.16のapphostに本体のDLL名とWindowsリソースを書き込んだものです。そのZIPの `THIRD-PARTY-NOTICES.md` は、これらをすべて記載しています。SDK DLLの受領者同意は未解決のままです。
+
+Checked on 2026-12-26: the published 0.15.0-preview.1 ZIP bundles OpenMcdf 3.4.0, and `Microsoft.Windows.SDK.NET.dll` and `WinRT.Runtime.dll` from Microsoft.Windows.SDK.NET.Ref 10.0.17763.87. These three DLLs match the files in those packages byte for byte. `PC Black Box.exe` is the apphost from Microsoft.NETCore.App.Host.win-x64 10.0.16 with the application's DLL name and Windows resources written into it. The ZIP's `THIRD-PARTY-NOTICES.md` lists all of them. Recipient agreement for the SDK DLLs remains unresolved.
 
 | Component | 確認した由来・条件 / Verified origin and terms | Evidence |
 |---|---|---|

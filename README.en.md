@@ -4,7 +4,7 @@ Inspect files without running or uploading them.
 
 ファイルを動かさず、手掛かりを見る。
 
-[日本語](README.md) / [Published preview](https://github.com/Elysia20220909/PC-Black-Box/releases/tag/v0.14.0-preview.1) / [Usage and distribution status](docs/distribution-status.md) / [Security policy](SECURITY.md)
+[日本語](README.md) / [Published preview](https://github.com/Elysia20220909/PC-Black-Box/releases/tag/v0.15.0-preview.1) / [Usage and distribution status](docs/distribution-status.md) / [Security policy](SECURITY.md)
 
 StillLens is the planned new name for PC Black Box, a Windows file inspection tool. It organizes signatures, origin metadata, actual file formats, and attention-worthy features locally without executing or uploading the target. It shows evidence and unexamined scope rather than certifying safety.
 
@@ -20,17 +20,17 @@ It does not replace antivirus software, a dynamic sandbox, or a cloud reputation
 
 ## Find the published build
 
-[PC Black Box v0.14.0-preview.1](https://github.com/Elysia20220909/PC-Black-Box/releases/tag/v0.14.0-preview.1) contains:
+[PC Black Box v0.15.0-preview.1](https://github.com/Elysia20220909/PC-Black-Box/releases/tag/v0.15.0-preview.1) contains:
 
-- `PC-Black-Box-v0.14.0-preview.1-win-x64.zip`
-- `PC-Black-Box-v0.14.0-preview.1-win-x64.zip.sha256`
+- `PC-Black-Box-v0.15.0-preview.1-win-x64.zip`
+- `PC-Black-Box-v0.15.0-preview.1-win-x64.zip.sha256`
 
 These instructions describe how to run the published preview. The ZIP bundles the [MIT License](LICENSE) and third-party notices.
 
 ### Requirements
 
 - An x64 edition of [Windows supported by .NET 10](https://learn.microsoft.com/en-us/dotnet/core/install/windows#supported-versions). Windows 10 support is limited to the listed LTSC / Enterprise releases.
-- Use the [x64 .NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0), version 10.0.15 or later in the 10.0.x series. The published `v0.14.0-preview.1` does not enforce this minimum. Before starting it, run the x64 `dotnet --list-runtimes` and check the installed version of `Microsoft.WindowsDesktop.App`. The ZIP does not include the runtime. Running the application does not require the SDK.
+- Use the [x64 .NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0), version 10.0.16 or later in the 10.0.x series. The published `v0.15.0-preview.1` exits before inspecting any files if the selected .NET runtime is below 10.0.16 or belongs to another major version. Before starting it, run the x64 `dotnet --list-runtimes` and check the installed version of `Microsoft.WindowsDesktop.App`. The ZIP does not include the runtime. Running the application does not require the SDK.
 - Run the application as a standard user. Elevated startup is refused.
 
 ### Verify before starting
@@ -38,8 +38,8 @@ These instructions describe how to run the published preview. The ZIP bundles th
 - Download the ZIP and SHA-256 file, then compare the ZIP's hash. If the downloaded names are unchanged, run these commands in their directory:
 
   ~~~powershell
-  Get-FileHash -LiteralPath '.\PC-Black-Box-v0.14.0-preview.1-win-x64.zip' -Algorithm SHA256
-  Get-Content -LiteralPath '.\PC-Black-Box-v0.14.0-preview.1-win-x64.zip.sha256'
+  Get-FileHash -LiteralPath '.\PC-Black-Box-v0.15.0-preview.1-win-x64.zip' -Algorithm SHA256
+  Get-Content -LiteralPath '.\PC-Black-Box-v0.15.0-preview.1-win-x64.zip.sha256'
   ~~~
 
 - Extract the entire ZIP and keep the EXE, DLLs, readme, and license documents together. Do not copy the EXE on its own.
@@ -59,7 +59,7 @@ The target and report are not sent automatically. Reports can nevertheless conta
 
 ## Source and preview are different versions
 
-A build from this source exits before inspecting any files if the selected .NET runtime is below 10.0.15 or belongs to another major version.
+Like the published `v0.15.0-preview.1`, a build from this source exits before inspecting any files if the selected .NET runtime is below 10.0.16 or belongs to another major version.
 
 Keep batch output outside every input target. Saving over or inside any target, including a failed inspection, is rejected before an output or temporary file is created. Missing targets can still be reported outside their verifiable boundaries; ambiguous or unverifiable target paths stop the entire save.
 
@@ -67,19 +67,20 @@ Current batch JSON uses `pc-black-box-batch-report-v4`. Each file's fields and e
 
 This working revision selectively ports OLE traversal while preserving the current main's batch CLI, shadow-stack diagnostics, and headless verification. It pins the corrected OpenMcdf 3.4.0. VBA bodies and Installer table semantics are not decoded and retain incomplete structure. The table below records historical versions; consult the [threat model](THREAT_MODEL.md) for current limits and [third-party notices](THIRD-PARTY-NOTICES.md) for dependency provenance.
 
-This mapping was checked on 2026-09-10; the 0.14.0-preview.1 row was added on 2026-11-15. Recheck tags and commits for later updates.
+This mapping was checked on 2026-09-10; the 0.14.0-preview.1 row was added on 2026-11-15 and the 0.15.0-preview.1 row on 2026-12-26. Recheck tags and commits for later updates.
 
 | Scope | Source commit | Important distinction |
 |---|---|---|
 | main 0.12.0, the base for this documentation change | `2278b0f` | Does not parse OLE storage trees. The [technical reference](docs/reference-main.en.md) describes this version |
 | PC Black Box 0.13.0-preview.1 | `831eb7f` | Built from PR #19, not merged into main. Refer to [that version's source](https://github.com/Elysia20220909/PC-Black-Box/tree/831eb7fba4e2c7eb0a434d5e3a2240a0ee3a0c97) |
-| PC Black Box 0.14.0-preview.1 | `d20a384` | The current published preview, built from main by GitHub Actions. MIT License, unsigned |
+| PC Black Box 0.14.0-preview.1 | `d20a384` | An earlier preview, built from main by GitHub Actions. MIT License, unsigned |
+| PC Black Box 0.15.0-preview.1 | `313fc76` | The current published preview, built from main by GitHub Actions. MIT License, unsigned |
 
-During preparation of 0.13.0-preview.1, the extracted DLL passed 111 self-tests, 16/16 required controls, and nine runtime-boundary checks. 0.14.0-preview.1 passed 144 self-tests, 16/16 required controls, and nine runtime-boundary checks on the GitHub Actions runner that built it. Each result belongs to that version and host, not to another computer. Interactive GUI use and startup on another PC remain unverified.
+During preparation of 0.13.0-preview.1, the extracted DLL passed 111 self-tests, 16/16 required controls, and nine runtime-boundary checks. 0.14.0-preview.1 passed 144 self-tests, 16/16 required controls, and nine runtime-boundary checks on the GitHub Actions runner that built it. 0.15.0-preview.1 passed 191 self-tests, 16/16 required controls, and nine runtime-boundary checks on the runner that built it. Each result belongs to that version and host, not to another computer. Interactive GUI use and startup on another PC remain unverified.
 
 ## For developers
 
-Confirm the applicable usage and modification terms, then review the source and dependencies before building. Development requires [Git](https://git-scm.com/downloads) and the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0) (`global.json` selects 11.0.100 or a later patch). These commands obtain main; they are not instructions for reproducing the published preview.
+Confirm the applicable usage and modification terms, then review the source and dependencies before building. Development requires [Git](https://git-scm.com/downloads) and the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0) (`global.json` selects 11.0.101 or a later patch). These commands obtain main; they are not instructions for reproducing the published preview.
 
 ~~~powershell
 git clone --branch main https://github.com/Elysia20220909/PC-Black-Box.git

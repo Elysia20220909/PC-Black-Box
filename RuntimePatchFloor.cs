@@ -15,8 +15,8 @@ namespace DestinyBlackBox;
 /// </remarks>
 internal static class RuntimePatchFloor
 {
-    /// <summary>10.0.15 (2026-11-10) is the latest .NET 10 security release at the time of writing.</summary>
-    internal static readonly Version Minimum = new(10, 0, 15);
+    /// <summary>10.0.16 (2026-12-08) is the latest .NET 10 security release at the time of writing.</summary>
+    internal static readonly Version Minimum = new(10, 0, 16);
 
     /// <summary>
     /// Compares Major.Minor.Build only. <see cref="Environment.Version"/> reports three components on

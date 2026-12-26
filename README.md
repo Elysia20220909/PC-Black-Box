@@ -4,7 +4,7 @@
 
 Inspect files without running or uploading them.
 
-[English](README.en.md) / [公開済みプレビュー](https://github.com/Elysia20220909/PC-Black-Box/releases/tag/v0.14.0-preview.1) / [利用・配布条件](docs/distribution-status.md) / [セキュリティ方針](SECURITY.md)
+[English](README.en.md) / [公開済みプレビュー](https://github.com/Elysia20220909/PC-Black-Box/releases/tag/v0.15.0-preview.1) / [利用・配布条件](docs/distribution-status.md) / [セキュリティ方針](SECURITY.md)
 
 StillLensは、PC Black Boxからの名称移行を準備しているWindows向けファイル検査ツールです。ダウンロードしたファイルを実行・アップロードせず、署名、入手元、実際の形式、注意すべき特徴をローカルで整理します。安全を断定するのではなく、判断の根拠と調べ切れなかった範囲を示します。
 
@@ -20,17 +20,17 @@ StillLensは、PC Black Boxからの名称移行を準備しているWindows向�
 
 ## 公開済み版を確認する
 
-[PC Black Box v0.14.0-preview.1](https://github.com/Elysia20220909/PC-Black-Box/releases/tag/v0.14.0-preview.1)に、次のファイルがあります。
+[PC Black Box v0.15.0-preview.1](https://github.com/Elysia20220909/PC-Black-Box/releases/tag/v0.15.0-preview.1)に、次のファイルがあります。
 
-- `PC-Black-Box-v0.14.0-preview.1-win-x64.zip`
-- `PC-Black-Box-v0.14.0-preview.1-win-x64.zip.sha256`
+- `PC-Black-Box-v0.15.0-preview.1-win-x64.zip`
+- `PC-Black-Box-v0.15.0-preview.1-win-x64.zip.sha256`
 
 公開済みプレビューを実行する手順です。ZIPには[MITライセンス](LICENSE)と第三者コンポーネントの通知を同梱しています。
 
 ### 必要な環境
 
 - [.NET 10がサポートするWindows](https://learn.microsoft.com/ja-jp/dotnet/core/install/windows#supported-versions)のx64環境。Windows 10は対象のLTSC / Enterprise版に限られます。
-- [x64版 .NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) の10.0.15以降を使用してください。公開済みの `v0.14.0-preview.1` にはこの最低バージョンの自動チェックがありません。起動前に x64 版の `dotnet --list-runtimes` で `Microsoft.WindowsDesktop.App` の 10.0.15 以降の 10.0.x があることを確認してください。ZIPにはランタイムを含みません。実行だけならSDKは不要です。
+- [x64版 .NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) の10.0.16以降を使用してください。公開済みの `v0.15.0-preview.1` は、選ばれた .NET が 10.0.16 未満または別のメジャー版なら、ファイルの検査前に終了します。起動前に x64 版の `dotnet --list-runtimes` で `Microsoft.WindowsDesktop.App` の 10.0.16 以降の 10.0.x があることを確認してください。ZIPにはランタイムを含みません。実行だけならSDKは不要です。
 - アプリは通常権限で使用します。管理者としての起動は拒否されます。
 
 ### 確認してから起動する
@@ -38,8 +38,8 @@ StillLensは、PC Black Boxからの名称移行を準備しているWindows向�
 - ZIPとSHA-256ファイルを取得し、ZIPのハッシュを照合します。ファイル名を付け替えていない場合は、保存先で次のコマンドを使えます。
 
   ~~~powershell
-  Get-FileHash -LiteralPath '.\PC-Black-Box-v0.14.0-preview.1-win-x64.zip' -Algorithm SHA256
-  Get-Content -LiteralPath '.\PC-Black-Box-v0.14.0-preview.1-win-x64.zip.sha256'
+  Get-FileHash -LiteralPath '.\PC-Black-Box-v0.15.0-preview.1-win-x64.zip' -Algorithm SHA256
+  Get-Content -LiteralPath '.\PC-Black-Box-v0.15.0-preview.1-win-x64.zip.sha256'
   ~~~
 
 - ZIP全体を展開し、EXEとDLL、説明書、ライセンス文書を一緒に保ちます。EXEだけを取り出さないでください。
@@ -59,7 +59,7 @@ StillLensは、PC Black Boxからの名称移行を準備しているWindows向�
 
 ## ソースとプレビューの違い
 
-このソースからビルドした版は、起動時に選ばれた .NET が 10.0.15 未満または別のメジャー版なら、ファイルの検査前に終了します。
+このソースからビルドした版も、公開済みの `v0.15.0-preview.1` と同じく、起動時に選ばれた .NET が 10.0.16 未満または別のメジャー版なら、ファイルの検査前に終了します。
 
 バッチの保存先は全入力対象の外にしてください。検査に失敗した対象も含め、対象そのものや配下への保存は、出力・一時ファイルを作る前に拒否します。存在しない対象でも親から保存境界を検証できれば外への保存は可能ですが、曖昧なパスや境界を検証できない対象がある場合は保存全体を停止します。
 
@@ -67,19 +67,20 @@ StillLensは、PC Black Boxからの名称移行を準備しているWindows向�
 
 この作業版では、現行mainのバッチCLI・シャドウスタック診断とGUIなし検証を維持し、プレビューのOLE内部解析を選択して移植しています。OpenMcdfは修正版3.4.0に固定しています。VBA本体やMSIテーブルの意味は解読せず、該当する構造は未完了と表示します。以下は過去の版の対応表です。現在の制限は[脅威モデル](THREAT_MODEL.md)、依存の出所は[第三者コンポーネント](THIRD-PARTY-NOTICES.md)を参照してください。
 
-2026-09-10に確認した対応です。0.14.0-preview.1の行は2026-11-15に追加しました。今後の更新時には、タグとコミットを確認してください。
+2026-09-10に確認した対応です。0.14.0-preview.1の行は2026-11-15、0.15.0-preview.1の行は2026-12-26に追加しました。今後の更新時には、タグとコミットを確認してください。
 
 | 対象 | 基になるコミット | 注意点 |
 |---|---|---|
 | この文書変更のベースとなるmain 0.12.0 | `2278b0f` | OLE内部のストレージ木は解析しません。[技術リファレンス](docs/reference-main.md)はこの版の説明です |
 | PC Black Box 0.13.0-preview.1 | `831eb7f` | PR #19のコミットから作成。mainへは未マージです。[この版のソース](https://github.com/Elysia20220909/PC-Black-Box/tree/831eb7fba4e2c7eb0a434d5e3a2240a0ee3a0c97)を参照してください |
-| PC Black Box 0.14.0-preview.1 | `d20a384` | mainから作成した現在の公開プレビュー。MITライセンス、署名なし。GitHub Actionsでビルドしています |
+| PC Black Box 0.14.0-preview.1 | `d20a384` | mainから作成した以前のプレビュー。MITライセンス、署名なし。GitHub Actionsでビルドしています |
+| PC Black Box 0.15.0-preview.1 | `313fc76` | mainから作成した現在の公開プレビュー。MITライセンス、署名なし。GitHub Actionsでビルドしています |
 
-0.13.0-preview.1の作成時には、展開後DLLの自己テスト111件、必須保護16/16、実行時境界9件を確認しました。0.14.0-preview.1は、ビルドしたGitHub Actionsの実行環境で自己テスト144件、必須保護16/16、実行時境界9件を確認しました。いずれも当該の版と環境での結果であり、別PCの合格を示すものではありません。GUI操作と別PCでの起動は未確認です。
+0.13.0-preview.1の作成時には、展開後DLLの自己テスト111件、必須保護16/16、実行時境界9件を確認しました。0.14.0-preview.1は、ビルドしたGitHub Actionsの実行環境で自己テスト144件、必須保護16/16、実行時境界9件を確認しました。0.15.0-preview.1も、ビルドした実行環境で自己テスト191件、必須保護16/16、実行時境界9件を確認しました。いずれも当該の版と環境での結果であり、別PCの合格を示すものではありません。GUI操作と別PCでの起動は未確認です。
 
 ## 開発する人へ
 
-本体の利用・変更条件を確認したうえで、ソースと依存関係をレビューしてからビルドしてください。必要なのは[Git](https://git-scm.com/downloads)と[.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0)です（`global.json` で11.0.100以降のパッチを指定）。次はmainを取得する手順で、公開済みプレビューを再現する手順ではありません。
+本体の利用・変更条件を確認したうえで、ソースと依存関係をレビューしてからビルドしてください。必要なのは[Git](https://git-scm.com/downloads)と[.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0)です（`global.json` で11.0.101以降のパッチを指定）。次はmainを取得する手順で、公開済みプレビューを再現する手順ではありません。
 
 ~~~powershell
 git clone --branch main https://github.com/Elysia20220909/PC-Black-Box.git

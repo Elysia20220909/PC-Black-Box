@@ -498,7 +498,7 @@ public sealed class FileInspector
         long originalPosition = stream.Position;
         try
         {
-            using Stream payload = OpenValidatedZipPayload(stream, cancellationToken, out _);
+            using Stream payload = OpenValidatedZipPayload(stream, cancellationToken, out _, out _);
             if (analysis.FileType is "Text" or "Binary / unknown")
             {
                 analysis.FileType = ZipPackageType;
@@ -1318,7 +1318,8 @@ public sealed class FileInspector
     {
         context.ThrowIfTimeExpired();
         bool beginsWithZipPayload = BeginsWithZipPayload(source);
-        using OffsetReadStream archiveStream = OpenValidatedZipPayload(source, context.CancellationToken, out long prefixBytes);
+        using OffsetReadStream archiveStream = OpenValidatedZipPayload(
+            source, context.CancellationToken, out long prefixBytes, out (long Start, long End) directory);
         bool hasPrefix = prefixBytes > 0 || !beginsWithZipPayload;
         if (topLevel)
         {
@@ -1347,12 +1348,42 @@ public sealed class FileInspector
         {
             context.RecordNestedArchive(depth, source.Length);
         }
-        InspectZipEntries(archive, archiveStream, analysis, context, depth, logicalArchivePath, topLevel);
+        // A prefix in front of the payload is reported on its own. Without one, it is the data before the first entry.
+        bool prefixInPayload = hasPrefix && prefixBytes == 0;
+        var layout = ArchiveLayout.Read(archiveStream, directory, archive.Entries, prefixInPayload, context.ThrowIfTimeExpired);
+        ReportArchiveLayout(layout, analysis, topLevel ? null : logicalArchivePath);
+        InspectZipEntries(archive, archiveStream, layout, analysis, context, depth, logicalArchivePath, topLevel);
+    }
+
+    private static void ReportArchiveLayout(ArchiveLayout layout, FileAnalysis analysis, string? nestedPath)
+    {
+        string safePath = SecurityPolicy.SanitizeText(nestedPath ?? "", 512);
+        string japanese = nestedPath is null ? "ZIP" : $"入れ子ZIP「{safePath}」";
+        string english = nestedPath is null ? "The ZIP" : $"Nested ZIP '{safePath}'";
+        if (!layout.HeadersAgree)
+        {
+            LimitInspection(analysis, InspectionLimit.Structure, new(
+                "danger",
+                "archive-local-header-mismatch",
+                $"{japanese}の一覧と項目の見出しが食い違い、展開ソフトによっては検査した内容と違うものが出ます",
+                $"{english} has a directory that disagrees with an entry header, so another tool may extract something else",
+                35));
+        }
+        if (layout.UnlistedBytes > 0)
+        {
+            LimitInspection(analysis, InspectionLimit.Structure, new(
+                "watch",
+                "archive-unlisted-data",
+                $"{japanese}に、どの項目にも属さない未解釈データが{FileAnalysis.FormatSize(layout.UnlistedBytes)}あります",
+                $"{english} has {FileAnalysis.FormatSize(layout.UnlistedBytes)} of unparsed data that belongs to no entry",
+                22));
+        }
     }
 
     private static void InspectZipEntries(
         ZipArchive archive,
         OffsetReadStream archiveStream,
+        ArchiveLayout layout,
         FileAnalysis analysis,
         ArchiveRecursionContext context,
         int depth,
@@ -1406,20 +1437,14 @@ public sealed class FileInspector
                 oversizedName = true;
                 continue;
             }
-            string[] segments = entryPath.Split('/', StringSplitOptions.RemoveEmptyEntries);
-            if (entryPath.StartsWith('/') || ArchiveDrivePathPattern.IsMatch(entryPath) || segments.Any(segment => segment == "..")) traversal = true;
-            if (segments.Any(segment => segment.Contains(':'))) alternateStream = true;
-            if (SecurityPolicy.ContainsDirectionalOrInvisibleControl(entryPath)) deceptiveName = true;
-            string entryLeaf = Path.GetFileName(entryPath);
-            string normalizedLeaf = entryLeaf.TrimEnd(' ', '.');
-            if (!entryLeaf.Equals(normalizedLeaf, StringComparison.Ordinal)) normalizedName = true;
-            if (HasDoubleExtension(entryLeaf)) doubleExtension = true;
+            CheckName(entryPath);
             uint unixType = (unchecked((uint)entry.ExternalAttributes) >> 16) & 0xF000;
             if (unixType == 0xA000 || (((FileAttributes)entry.ExternalAttributes) & FileAttributes.ReparsePoint) != 0) linkEntry = true;
-            string entryExtension = Path.GetExtension(normalizedLeaf);
+            string entryExtension = GetArchiveEntryExtension(entryPath);
             if (IsActiveContentExtension(entryExtension)) activeEntries++;
             if (entryPath.TrimEnd(' ', '.').EndsWith("vbaProject.bin", StringComparison.OrdinalIgnoreCase)) macro = true;
         }
+        foreach (string name in layout.AlternateNames) CheckName(name.Replace('\\', '/'));
 
         if (topLevel) analysis.ArchiveEntries = Math.Min(count, MaxArchiveEntries);
         if (traversal) AddIndicator(analysis, new("danger", "archive-traversal", "圧縮ファイルに展開先を逸脱するパスがあります", "The archive contains a path that can escape the extraction directory", 45));
@@ -1438,16 +1463,31 @@ public sealed class FileInspector
         if (macro) AddIndicator(analysis, new("watch", "office-macro", "Officeマクロを含みます", "The package contains an Office macro", 28));
         context.RecordActiveEntries(activeEntries);
         InspectArchiveEntryBodies(contentEntries, archiveStream, analysis, context, depth, logicalArchivePath);
+
+        void CheckName(string entryPath)
+        {
+            string[] segments = entryPath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            if (entryPath.StartsWith('/') || ArchiveDrivePathPattern.IsMatch(entryPath) || segments.Any(segment => segment == "..")) traversal = true;
+            if (segments.Any(segment => segment.Contains(':'))) alternateStream = true;
+            if (SecurityPolicy.ContainsDirectionalOrInvisibleControl(entryPath)) deceptiveName = true;
+            string entryLeaf = Path.GetFileName(entryPath);
+            if (!entryLeaf.Equals(entryLeaf.TrimEnd(' ', '.'), StringComparison.Ordinal)) normalizedName = true;
+            if (HasDoubleExtension(entryLeaf)) doubleExtension = true;
+        }
     }
 
-    private static OffsetReadStream OpenValidatedZipPayload(Stream stream, CancellationToken cancellationToken, out long prefixBytes)
+    private static OffsetReadStream OpenValidatedZipPayload(
+        Stream stream,
+        CancellationToken cancellationToken,
+        out long prefixBytes,
+        out (long Start, long End) directory)
     {
         prefixBytes = InferZipPayloadOffset(stream, cancellationToken);
         var payload = new OffsetReadStream(stream, prefixBytes);
         try
         {
             payload.Position = 0;
-            ValidateArchiveCentralDirectory(payload, cancellationToken);
+            directory = ValidateArchiveCentralDirectory(payload, cancellationToken);
             payload.Position = 0;
             return payload;
         }
@@ -1670,7 +1710,13 @@ public sealed class FileInspector
                 using var nestedCapture = new NestedArchiveCapture(MaxNestedArchiveBytes);
                 try
                 {
-                    using Stream entryStream = entry.Open();
+                    using Stream declaredBody = entry.Open();
+                    using Stream entryStream = OpenPastDeclaredSize(entry, declaredBody, archiveStream, out bool endIsProven);
+                    if (!endIsProven)
+                    {
+                        context.MarkUnknown();
+                        readFailed = true;
+                    }
                     while (true)
                     {
                         context.ThrowIfTimeExpired();
@@ -1731,8 +1777,10 @@ public sealed class FileInspector
                     context.ReportTimeLimit();
                     return;
                 }
-                catch (Exception exception) when (exception is InvalidDataException or IOException or NotSupportedException)
+                catch (Exception exception) when (
+                    exception is InvalidDataException or IOException or NotSupportedException or ArgumentOutOfRangeException)
                 {
+                    // The last one reports declared sizes or offsets that no stream can have.
                     entryReadFailed = true;
                     readFailed = true;
                 }
@@ -1825,6 +1873,41 @@ public sealed class FileInspector
                     $"ZIP entry-content scanning is limited to {FileAnalysis.FormatSize(MaxArchiveContentBytesPerEntry)} per entry and {FileAnalysis.FormatSize(MaxArchiveContentBytesPerFile)} per file");
             }
         }
+    }
+
+    /// <summary>
+    /// Opens a body up to its real end. The runtime stops at the declared size without an error, for deflated
+    /// bodies always and for stored ones since 10.0.16, so a declaration that is too small would hide the rest.
+    /// Only the runtime can decode Deflate64: its output is still inspected, but the real end stays unproven.
+    /// </summary>
+    private static Stream OpenPastDeclaredSize(
+        ZipArchiveEntry entry,
+        Stream declaredBody,
+        OffsetReadStream archiveStream,
+        out bool endIsProven)
+    {
+        // Opening an entry leaves the archive at the first byte behind its local header.
+        long bodyOffset = archiveStream.Position;
+        endIsProven = true;
+        if (declaredBody is DeflateStream deflated)
+        {
+            return new DeflateStream(deflated.BaseStream, CompressionMode.Decompress);
+        }
+
+        try
+        {
+            // A stored body knows its length. A decoder does not.
+            _ = declaredBody.Length;
+        }
+        catch (NotSupportedException)
+        {
+            endIsProven = false;
+            return declaredBody;
+        }
+
+        return entry.CompressedLength == entry.Length
+            ? declaredBody
+            : new OffsetReadStream(archiveStream, bodyOffset, entry.CompressedLength) { Position = 0 };
     }
 
     /// <summary>
@@ -2042,7 +2125,7 @@ public sealed class FileInspector
     private static bool IsUnsupportedNestedContainerExtension(string extension) =>
         extension.ToLowerInvariant() is ".rar" or ".7z" or ".gz" or ".iso" or ".img" or ".cab";
 
-    private static string GetArchiveEntryExtension(string entryPath) =>
+    internal static string GetArchiveEntryExtension(string entryPath) =>
         Path.GetExtension(Path.GetFileName(entryPath.Replace('\\', '/')).TrimEnd(' ', '.'));
 
     private static bool HasDoubleExtension(string name)
@@ -2093,7 +2176,7 @@ public sealed class FileInspector
         LimitInspection(analysis, InspectionLimit.Content, new("watch", code, japanese, english, 10));
     }
 
-    private static void ValidateArchiveCentralDirectory(Stream stream, CancellationToken cancellationToken)
+    private static (long Start, long End) ValidateArchiveCentralDirectory(Stream stream, CancellationToken cancellationToken)
     {
         if (!stream.CanRead || !stream.CanSeek)
         {
@@ -2176,6 +2259,7 @@ public sealed class FileInspector
             }
 
             ValidateCentralDirectoryRecords(stream, centralStart, centralEnd, checked((int)entryCount), cancellationToken);
+            return (centralStart, centralEnd);
         }
         finally
         {
@@ -2808,19 +2892,20 @@ public sealed class FileInspector
         public readonly bool PotentialZip => ZipHeaderSeen || ZipEndSeen;
     }
 
-    private sealed class OffsetReadStream(Stream source, long offset) : Stream
+    private sealed class OffsetReadStream(Stream source, long offset, long? length = null) : Stream
     {
         private readonly Stream _source = source ?? throw new ArgumentNullException(nameof(source));
         private readonly long _offset = offset >= 0 && offset <= source.Length
             ? offset
             : throw new ArgumentOutOfRangeException(nameof(offset));
+        private readonly long? _length = length;
         private Action? _readGuard;
         private int _maximumReadBytes = Int32.MaxValue;
 
         public override bool CanRead => _source.CanRead;
         public override bool CanSeek => _source.CanSeek;
         public override bool CanWrite => false;
-        public override long Length => _source.Length - _offset;
+        public override long Length => _length ?? _source.Length - _offset;
         public override long Position
         {
             get => _source.Position - _offset;
@@ -2850,7 +2935,7 @@ public sealed class FileInspector
         public override int Read(byte[] buffer, int bufferOffset, int count)
         {
             _readGuard?.Invoke();
-            int read = _source.Read(buffer, bufferOffset, Math.Min(count, _maximumReadBytes));
+            int read = _source.Read(buffer, bufferOffset, LimitRead(count));
             _readGuard?.Invoke();
             return read;
         }
@@ -2858,9 +2943,15 @@ public sealed class FileInspector
         public override int Read(Span<byte> buffer)
         {
             _readGuard?.Invoke();
-            int read = _source.Read(buffer[..Math.Min(buffer.Length, _maximumReadBytes)]);
+            int read = _source.Read(buffer[..LimitRead(buffer.Length)]);
             _readGuard?.Invoke();
             return read;
+        }
+
+        private int LimitRead(int count)
+        {
+            int limited = Math.Min(count, _maximumReadBytes);
+            return _length is null ? limited : (int)Math.Min(limited, Length - Position);
         }
 
         public override long Seek(long seekOffset, SeekOrigin origin)

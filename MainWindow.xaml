@@ -9,6 +9,9 @@
         WindowStyle="None"
         ResizeMode="CanResizeWithGrip"
         Background="Transparent"
+        Foreground="{StaticResource TextBrush}"
+        FontFamily="Segoe UI, Yu Gothic UI"
+        FontSize="{DynamicResource BodySize}"
         AllowsTransparency="True"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
@@ -16,60 +19,61 @@
         Drop="Window_Drop"
         DragOver="Window_DragOver"
         PreviewKeyDown="Window_PreviewKeyDown">
-    <Border Background="{StaticResource WindowBrush}" BorderBrush="#3C444F" BorderThickness="1" CornerRadius="4">
+    <Border Background="{StaticResource WindowBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="{StaticResource Corner}">
         <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="46" />
-                <RowDefinition Height="44" />
+                <RowDefinition Height="48" />
+                <RowDefinition Height="40" />
                 <RowDefinition Height="*" />
-                <RowDefinition Height="38" />
+                <RowDefinition Height="32" />
             </Grid.RowDefinitions>
 
-            <Grid Grid.Row="0" Background="#13171C" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+            <Grid Grid.Row="0" Background="{StaticResource ChromeBrush}" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="17,0,0,0">
-                    <Border Width="22" Height="22" Background="{StaticResource AccentBrush}" CornerRadius="2" Margin="0,0,10,0">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <Border Width="24" Height="24" Background="{StaticResource AccentBrush}" CornerRadius="{StaticResource Corner}" Margin="0,0,8,0">
                         <Grid>
-                            <Rectangle Width="10" Height="10" Stroke="#111318" StrokeThickness="2" />
-                            <Ellipse Width="3" Height="3" Fill="#111318" />
+                            <Rectangle Width="10" Height="10" Stroke="{StaticResource OnAccentBrush}" StrokeThickness="2" />
+                            <Ellipse Width="3" Height="3" Fill="{StaticResource OnAccentBrush}" />
                         </Grid>
                     </Border>
-                    <TextBlock Text="PC BLACK BOX" FontWeight="Bold" FontSize="13" VerticalAlignment="Center" />
-                    <TextBlock Text=" / DOWNLOAD INSPECTOR" Foreground="{StaticResource MutedBrush}" FontSize="10" Margin="7,2,0,0" VerticalAlignment="Center" />
-                    <Border Background="#193BD39C" BorderBrush="#493BD39C" BorderThickness="1" CornerRadius="9" Padding="8,2" Margin="13,0,0,0">
-                        <TextBlock x:Name="ReadOnlyBadgeText" Text="READ ONLY" Foreground="{StaticResource GoodBrush}" FontSize="9" FontWeight="Bold" />
-                    </Border>
+                    <TextBlock Text="PC BLACK BOX" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
+                    <TextBlock Text=" / DOWNLOAD INSPECTOR" Style="{StaticResource CaptionText}" Margin="8,0,0,0" VerticalAlignment="Center" />
+                    <TextBlock x:Name="ReadOnlyBadgeText" Text="READ ONLY" Foreground="{StaticResource GoodBrush}" FontSize="{DynamicResource CaptionSize}" Margin="16,0,0,0" VerticalAlignment="Center" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal">
-                    <Button Content="—" Style="{StaticResource NavButton}" Width="44" Click="Minimize_Click" />
-                    <Button Content="×" Style="{StaticResource NavButton}" Width="44" FontSize="17" Click="Close_Click" />
+                    <Button Content="—" Style="{StaticResource NavButton}" Width="48" Padding="0" AutomationProperties.Name="Minimize" Click="Minimize_Click" />
+                    <Button Content="×" Style="{StaticResource NavButton}" Width="48" Padding="0" FontSize="{DynamicResource TitleSize}" AutomationProperties.Name="Close" Click="Close_Click" />
                 </StackPanel>
             </Grid>
 
-            <Grid Grid.Row="1" Background="#15191F">
+            <Grid Grid.Row="1" Background="{StaticResource ChromeBrush}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <StackPanel Orientation="Horizontal" Margin="11,0,0,0">
+                <StackPanel Orientation="Horizontal">
                     <Button x:Name="OverviewNav" Content="OVERVIEW" Style="{StaticResource NavButton}" Tag="active" Click="OverviewNav_Click" />
                     <Button x:Name="FilesNav" Content="FILES" Style="{StaticResource NavButton}" Click="FilesNav_Click" />
                     <Button x:Name="ReportNav" Content="REPORT" Style="{StaticResource NavButton}" Click="ReportNav_Click" />
                 </StackPanel>
-                <Button x:Name="LanguageButton" Grid.Column="1" Content="JA / EN" Style="{StaticResource NavButton}" Margin="0,0,8,0" Click="Language_Click" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <Button x:Name="TextSizeButton" Content="文字: 小" Style="{StaticResource NavButton}" Click="TextSize_Click" />
+                    <Button x:Name="LanguageButton" Content="JA / EN" Style="{StaticResource NavButton}" Click="Language_Click" />
+                </StackPanel>
             </Grid>
 
-            <Grid Grid.Row="2" Margin="18">
+            <Grid Grid.Row="2" Margin="16">
                 <Grid x:Name="OverviewPage">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="1.08*" />
                         <ColumnDefinition Width="0.92*" />
                     </Grid.ColumnDefinitions>
 
-                    <Grid Margin="0,0,13,0">
+                    <Grid Margin="0,0,16,0">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
@@ -77,16 +81,16 @@
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
 
-                        <Border x:Name="DropZone" Grid.Row="0" Background="#151A20" BorderBrush="#4B5562" BorderThickness="1" CornerRadius="3" Padding="18" MinHeight="128">
+                        <Border x:Name="DropZone" Grid.Row="0" Style="{StaticResource Panel}" BorderBrush="{StaticResource BorderStrongBrush}">
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
-                                <TextBlock x:Name="TargetHeaderText" Text="調査対象をドロップ" FontSize="18" FontWeight="Light" />
-                                <TextBlock x:Name="TargetPathText" Grid.Row="1" Text="ファイルまたはフォルダーを選択してください" Foreground="{StaticResource MutedBrush}" FontSize="11" TextTrimming="CharacterEllipsis" Margin="0,7,0,0" />
-                                <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,15,0,0">
+                                <TextBlock x:Name="TargetHeaderText" Text="調査対象をドロップ" Style="{StaticResource PageTitle}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="TargetPathText" Grid.Row="1" Text="ファイルまたはフォルダーを選択してください" Style="{StaticResource CaptionText}" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" />
+                                <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,16,0,0">
                                     <Button x:Name="SelectFileButton" Content="ファイルを選ぶ" Style="{StaticResource GhostButton}" Click="SelectFile_Click" />
                                     <Button x:Name="SelectFolderButton" Content="フォルダーを選ぶ" Style="{StaticResource GhostButton}" Margin="8,0,0,0" Click="SelectFolder_Click" />
                                     <Button x:Name="InspectButton" Content="調査開始" Style="{StaticResource ActionButton}" Margin="8,0,0,0" IsEnabled="False" Click="Inspect_Click" />
@@ -95,56 +99,58 @@
                             </Grid>
                         </Border>
 
-                        <Grid Grid.Row="1" Margin="0,14,0,0">
+                        <Grid Grid.Row="1" Margin="0,16,0,0">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="1.8*" />
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <Border Grid.Column="0" Style="{StaticResource MetricBorder}">
-                                <StackPanel><TextBlock x:Name="RiskLabel" Text="RISK" Foreground="{StaticResource MutedBrush}" FontSize="9"/><TextBlock x:Name="RiskValue" Text="—" FontSize="19" FontWeight="Bold" Margin="0,5,0,0"/></StackPanel>
+                                <StackPanel><TextBlock x:Name="RiskLabel" Text="RISK" Style="{StaticResource CaptionText}"/><Viewbox Style="{StaticResource MetricValueBox}"><TextBlock x:Name="RiskValue" Text="—" Style="{StaticResource PageTitle}"/></Viewbox></StackPanel>
                             </Border>
                             <Border Grid.Column="1" Style="{StaticResource MetricBorder}">
-                                <StackPanel><TextBlock x:Name="FilesLabel" Text="FILES" Foreground="{StaticResource MutedBrush}" FontSize="9"/><TextBlock x:Name="FilesValue" Text="—" FontSize="19" FontWeight="Bold" Margin="0,5,0,0"/></StackPanel>
+                                <StackPanel><TextBlock x:Name="FilesLabel" Text="FILES" Style="{StaticResource CaptionText}"/><Viewbox Style="{StaticResource MetricValueBox}"><TextBlock x:Name="FilesValue" Text="—" Style="{StaticResource PageTitle}"/></Viewbox></StackPanel>
                             </Border>
                             <Border Grid.Column="2" Style="{StaticResource MetricBorder}">
-                                <StackPanel><TextBlock x:Name="ActiveLabel" Text="ACTIVE" Foreground="{StaticResource MutedBrush}" FontSize="9"/><TextBlock x:Name="ActiveValue" Text="—" FontSize="19" FontWeight="Bold" Margin="0,5,0,0"/></StackPanel>
+                                <StackPanel><TextBlock x:Name="ActiveLabel" Text="ACTIVE" Style="{StaticResource CaptionText}"/><Viewbox Style="{StaticResource MetricValueBox}"><TextBlock x:Name="ActiveValue" Text="—" Style="{StaticResource PageTitle}"/></Viewbox></StackPanel>
                             </Border>
                             <Border Grid.Column="3" Style="{StaticResource MetricBorder}">
-                                <StackPanel><TextBlock x:Name="SignedLabel" Text="SIGNED" Foreground="{StaticResource MutedBrush}" FontSize="9"/><TextBlock x:Name="SignedValue" Text="—" FontSize="19" FontWeight="Bold" Margin="0,5,0,0"/></StackPanel>
+                                <StackPanel><TextBlock x:Name="SignedLabel" Text="SIGNED" Style="{StaticResource CaptionText}"/><Viewbox Style="{StaticResource MetricValueBox}"><TextBlock x:Name="SignedValue" Text="—" Style="{StaticResource PageTitle}"/></Viewbox></StackPanel>
                             </Border>
                             <Border Grid.Column="4" Style="{StaticResource MetricBorder}" Margin="0">
-                                <StackPanel><TextBlock x:Name="TimeLabel" Text="TIME" Foreground="{StaticResource MutedBrush}" FontSize="9"/><TextBlock x:Name="TimeValue" Text="—" FontSize="19" FontWeight="Bold" Margin="0,5,0,0"/></StackPanel>
+                                <StackPanel><TextBlock x:Name="TimeLabel" Text="TIME" Style="{StaticResource CaptionText}"/><Viewbox Style="{StaticResource MetricValueBox}"><TextBlock x:Name="TimeValue" Text="—" Style="{StaticResource PageTitle}"/></Viewbox></StackPanel>
                             </Border>
                         </Grid>
 
-                        <Grid Grid.Row="2" Margin="0,14,0,0">
+                        <Grid Grid.Row="2" Margin="0,16,0,0">
                             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                            <ProgressBar x:Name="ScanProgressBar" Height="4" Minimum="0" Maximum="100" Value="0" Foreground="{StaticResource AccentBrush}" Background="#26303A" BorderThickness="0" />
-                            <TextBlock x:Name="ProgressText" Grid.Row="1" Text="待機中 — 対象は実行しません" Foreground="{StaticResource MutedBrush}" FontSize="10" Margin="0,7,0,0" TextTrimming="CharacterEllipsis" />
+                            <ProgressBar x:Name="ScanProgressBar" Height="4" Minimum="0" Maximum="100" Value="0" Foreground="{StaticResource AccentBrush}" Background="{StaticResource BorderBrush}" BorderThickness="0" />
+                            <TextBlock x:Name="ProgressText" Grid.Row="1" Text="待機中 — 対象は実行しません" Style="{StaticResource CaptionText}" Margin="0,8,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
                         </Grid>
 
-                        <Border Grid.Row="3" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="3" Padding="14" Margin="0,14,0,0">
+                        <Border Grid.Row="3" Style="{StaticResource Panel}" Margin="0,16,0,0">
                             <Grid>
                                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                                <TextBlock x:Name="ScopeTitleText" Text="調査するもの" FontWeight="SemiBold" FontSize="12" />
-                                <TextBlock x:Name="ScopeBodyText" Grid.Row="1" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" FontSize="11" LineHeight="19" Margin="0,10,0,0"
-                                           Text="SHA-256 / Authenticode署名 / Internet Zone / 入手元ホスト / 実ファイル形式 / 拡張子偽装 / エントロピー / スクリプト能力 / ZIP内部構造&#x0a;&#x0a;実行・アップロード・パケット取得・ゲームメモリ読取は行いません。" />
+                                <TextBlock x:Name="ScopeTitleText" Text="調査するもの" Style="{StaticResource SectionTitle}" />
+                                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,8,0,0">
+                                    <TextBlock x:Name="ScopeBodyText" Style="{StaticResource CaptionText}" TextWrapping="Wrap" LineHeight="{DynamicResource WrappedLineHeight}"
+                                               Text="SHA-256 / Authenticode署名 / Internet Zone / 入手元ホスト / 実ファイル形式 / 拡張子偽装 / エントロピー / スクリプト能力 / ZIP内部構造&#x0a;&#x0a;実行・アップロード・パケット取得・ゲームメモリ読取は行いません。" />
+                                </ScrollViewer>
                             </Grid>
                         </Border>
                     </Grid>
 
-                    <Border Grid.Column="1" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="3" Padding="15">
+                    <Border Grid.Column="1" Style="{StaticResource Panel}">
                         <Grid>
                             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                             <DockPanel>
-                                <TextBlock x:Name="FindingsTitleText" Text="主な所見" FontSize="13" FontWeight="SemiBold" />
-                                <TextBlock x:Name="AssessmentText" Text="NO TARGET" Foreground="{StaticResource MutedBrush}" FontSize="10" FontWeight="Bold" HorizontalAlignment="Right" />
+                                <TextBlock x:Name="FindingsTitleText" Text="主な所見" Style="{StaticResource SectionTitle}" />
+                                <TextBlock x:Name="AssessmentText" Text="NO TARGET" Foreground="{StaticResource MutedBrush}" FontSize="{DynamicResource BodySize}" FontWeight="SemiBold" HorizontalAlignment="Right" />
                             </DockPanel>
-                            <Border Grid.Row="1" Background="#12FFFFFF" BorderBrush="#26303A" BorderThickness="1" Padding="11" Margin="0,12,0,12">
-                                <TextBlock x:Name="VerdictText" Text="対象を選択すると、根拠とともに評価します。" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" FontSize="11" LineHeight="17" />
+                            <Border Grid.Row="1" Background="{StaticResource PanelAltBrush}" CornerRadius="{StaticResource Corner}" Padding="12" Margin="0,12">
+                                <TextBlock x:Name="VerdictText" Text="対象を選択すると、根拠とともに評価します。" TextWrapping="Wrap" LineHeight="{DynamicResource WrappedLineHeight}" />
                             </Border>
                             <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
                                 <StackPanel x:Name="FindingsPanel" />
@@ -154,59 +160,73 @@
                 </Grid>
 
                 <Grid x:Name="FilesPage" Visibility="Collapsed">
-                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="170"/></Grid.RowDefinitions>
-                    <Border Grid.Row="0" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="3" Padding="10" Margin="0,0,0,10">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="184"/></Grid.RowDefinitions>
+                    <Border Grid.Row="0" Style="{StaticResource Panel}" Padding="8" Margin="0,0,0,12">
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="260"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <Grid>
                                 <TextBox x:Name="FileSearchBox" Style="{StaticResource FilterTextBox}" TextChanged="FileSearchBox_TextChanged"
                                          AutomationProperties.Name="File search" ToolTip="Search file name, type, signature, signer, or finding" />
-                                <TextBlock x:Name="FileSearchHintText" Text="ファイル名・種類・署名を検索" Foreground="#69727E" FontSize="10.5"
+                                <TextBlock x:Name="FileSearchHintText" Text="ファイル名・種類・署名を検索" Style="{StaticResource CaptionText}"
                                            VerticalAlignment="Center" Margin="11,0,0,0" IsHitTestVisible="False" />
                             </Grid>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="10,0,0,0">
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="12,0,0,0">
                                 <Button x:Name="AllFilterButton" Content="すべて" CommandParameter="ALL" Tag="active" Style="{StaticResource FilterButton}" Click="FileFilter_Click" />
-                                <Button x:Name="HighFilterButton" Content="高" CommandParameter="HIGH" Style="{StaticResource FilterButton}" Margin="5,0,0,0" Click="FileFilter_Click" />
-                                <Button x:Name="ReviewFilterButton" Content="確認" CommandParameter="REVIEW" Style="{StaticResource FilterButton}" Margin="5,0,0,0" Click="FileFilter_Click" />
-                                <Button x:Name="LowFilterButton" Content="低" CommandParameter="LOW" Style="{StaticResource FilterButton}" Margin="5,0,0,0" Click="FileFilter_Click" />
-                                <Button x:Name="ClearFilterButton" Content="所見なし" CommandParameter="CLEAR" Style="{StaticResource FilterButton}" Margin="5,0,0,0" Click="FileFilter_Click" />
+                                <Button x:Name="HighFilterButton" Content="高" CommandParameter="HIGH" Style="{StaticResource FilterButton}" Margin="4,0,0,0" Click="FileFilter_Click" />
+                                <Button x:Name="ReviewFilterButton" Content="確認" CommandParameter="REVIEW" Style="{StaticResource FilterButton}" Margin="4,0,0,0" Click="FileFilter_Click" />
+                                <Button x:Name="LowFilterButton" Content="低" CommandParameter="LOW" Style="{StaticResource FilterButton}" Margin="4,0,0,0" Click="FileFilter_Click" />
+                                <Button x:Name="ClearFilterButton" Content="所見なし" CommandParameter="CLEAR" Style="{StaticResource FilterButton}" Margin="4,0,0,0" Click="FileFilter_Click" />
                             </StackPanel>
-                            <Button x:Name="ClearSearchButton" Grid.Column="2" Content="×" Width="31" Height="31" HorizontalAlignment="Left" Margin="8,0,0,0"
-                                    Style="{StaticResource GhostButton}" Padding="0" ToolTip="Clear search" Click="ClearSearch_Click" />
-                            <TextBlock x:Name="FileFilterCountText" Grid.Column="3" Text="0 / 0" Foreground="{StaticResource MutedBrush}" FontFamily="Consolas" FontSize="10.5" VerticalAlignment="Center" Margin="12,0,2,0" />
+                            <Button x:Name="ClearSearchButton" Grid.Column="2" Content="×" Width="32" Height="32" HorizontalAlignment="Left" Margin="8,0,0,0"
+                                    Style="{StaticResource GhostButton}" Padding="0" AutomationProperties.Name="Clear search" ToolTip="Clear search" Click="ClearSearch_Click" />
+                            <TextBlock x:Name="FileFilterCountText" Grid.Column="3" Text="0 / 0" Style="{StaticResource CaptionText}" FontFamily="Consolas" VerticalAlignment="Center" Margin="12,0,4,0" />
                         </Grid>
                     </Border>
                     <DataGrid x:Name="FileGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False"
                               Background="{StaticResource PanelBrush}" Foreground="{StaticResource TextBrush}" BorderBrush="{StaticResource BorderBrush}"
-                              HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#293039"
-                              RowBackground="#171B21" AlternatingRowBackground="#1B2027" SelectionMode="Single"
-                              FontSize="11" SelectionChanged="FileGrid_SelectionChanged">
+                              HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{StaticResource BorderBrush}"
+                              RowBackground="{StaticResource PanelBrush}" MinRowHeight="24" SelectionMode="Single"
+                              FontSize="{DynamicResource CaptionSize}" SelectionChanged="FileGrid_SelectionChanged">
                         <DataGrid.Resources>
                             <Style TargetType="DataGridColumnHeader">
-                                <Setter Property="Background" Value="#20262E"/><Setter Property="Foreground" Value="{StaticResource MutedBrush}"/>
-                                <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}"/><Setter Property="Padding" Value="9"/><Setter Property="FontSize" Value="10"/>
+                                <Setter Property="Background" Value="{StaticResource PanelAltBrush}"/><Setter Property="Foreground" Value="{StaticResource MutedBrush}"/>
+                                <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}"/><Setter Property="BorderThickness" Value="0,0,0,1"/><Setter Property="Padding" Value="8"/>
                             </Style>
+                            <!-- 6 and the 2 that a text column adds itself: in line with the header's 8. -->
                             <Style TargetType="DataGridCell">
-                                <Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="7,5"/>
+                                <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRingInside}"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="DataGridCell">
+                                            <Border Background="{TemplateBinding Background}" Padding="6,2"><ContentPresenter VerticalAlignment="Center" /></Border>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
                                 <Style.Triggers>
-                                    <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="#4A3D00"/><Setter Property="Foreground" Value="White"/></Trigger>
+                                    <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="{StaticResource SelectedBrush}"/><Setter Property="Foreground" Value="{StaticResource TextBrush}"/></Trigger>
                                 </Style.Triggers>
                             </Style>
                         </DataGrid.Resources>
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="RISK" Binding="{Binding RiskDisplay}" Width="78" />
-                            <DataGridTextColumn Header="FILE" Binding="{Binding RelativePath}" Width="*" />
+                            <DataGridTextColumn Header="FILE" Binding="{Binding RelativePath}" Width="*">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Margin" Value="2,0"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
                             <DataGridTextColumn Header="SIZE" Binding="{Binding SizeText}" Width="90" />
                             <DataGridTextColumn Header="TYPE" Binding="{Binding FileType}" Width="130" />
                             <DataGridTextColumn Header="SIGNATURE" Binding="{Binding SignatureStatus}" Width="105" />
                             <DataGridTextColumn Header="SHA-256" Binding="{Binding Sha256Short}" Width="145" />
                         </DataGrid.Columns>
                     </DataGrid>
-                    <Border Grid.Row="2" Background="{StaticResource PanelAltBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="3" Padding="14" Margin="0,12,0,0">
+                    <Border Grid.Row="2" Style="{StaticResource Panel}" Margin="0,12,0,0">
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <ScrollViewer VerticalScrollBarVisibility="Auto">
-                                <TextBlock x:Name="FileDetailText" Text="ファイルを選択すると詳細を表示します。" FontFamily="Consolas" FontSize="10.5" Foreground="#D8DCE1" TextWrapping="Wrap" LineHeight="17" />
+                                <TextBlock x:Name="FileDetailText" Text="ファイルを選択すると詳細を表示します。" FontFamily="Consolas" FontSize="{DynamicResource CaptionSize}" TextWrapping="Wrap" LineHeight="{DynamicResource WrappedLineHeight}" />
                             </ScrollViewer>
                             <StackPanel Grid.Column="1" Margin="16,0,0,0">
                                 <Button x:Name="CopyHashButton" Content="SHA-256をコピー" Style="{StaticResource GhostButton}" IsEnabled="False" Click="CopyHash_Click" />
@@ -219,7 +239,7 @@
                 <Grid x:Name="ReportPage" Visibility="Collapsed">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                     <DockPanel Margin="0,0,0,12">
-                        <TextBlock x:Name="ReportTitleText" Text="匿名化された調査レポート" FontSize="15" FontWeight="Light" VerticalAlignment="Center" />
+                        <TextBlock x:Name="ReportTitleText" Text="匿名化された調査レポート" Style="{StaticResource PageTitle}" VerticalAlignment="Center" />
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                             <Button x:Name="CopyReportButton" Content="コピー" Style="{StaticResource GhostButton}" IsEnabled="False" Click="CopyReport_Click" />
                             <Button x:Name="SaveMarkdownButton" Content="Markdown保存" Style="{StaticResource ActionButton}" IsEnabled="False" Margin="8,0,0,0" Click="SaveMarkdown_Click" />
@@ -227,17 +247,17 @@
                         </StackPanel>
                     </DockPanel>
                     <TextBox x:Name="ReportPreviewText" Grid.Row="1" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
-                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Background="{StaticResource PanelBrush}"
-                             Foreground="#DDE1E6" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Padding="14" FontFamily="Consolas" FontSize="10.5"
+                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Style="{StaticResource FilterTextBox}"
+                             Background="{StaticResource PanelBrush}" VerticalContentAlignment="Stretch" Padding="12" FontFamily="Consolas"
                              Text="調査完了後にレポートが表示されます。" />
                 </Grid>
             </Grid>
 
-            <Grid Grid.Row="3" Background="#13171C">
+            <Grid Grid.Row="3" Background="{StaticResource ChromeBrush}">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <TextBlock x:Name="PrivacyFooterText" Text="LOCAL ONLY • NO EXECUTION • NO UPLOAD" Foreground="#6F7985" FontSize="9" VerticalAlignment="Center" Margin="17,0,0,0" />
-                <TextBlock x:Name="ShortcutFooterText" Grid.Column="1" Text="CTRL+O FILE • CTRL+F FIND • F5 INSPECT" Foreground="#606A76" FontSize="9" VerticalAlignment="Center" HorizontalAlignment="Center" />
-                <TextBlock x:Name="VersionText" Grid.Column="2" Text="v0.1 • STATIC OBSERVATION" Foreground="#6F7985" FontSize="9" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,17,0" />
+                <TextBlock x:Name="PrivacyFooterText" Text="LOCAL ONLY • NO EXECUTION • NO UPLOAD" Style="{StaticResource CaptionText}" VerticalAlignment="Center" Margin="16,0,0,0" />
+                <TextBlock x:Name="ShortcutFooterText" Grid.Column="1" Text="CTRL+O FILE • CTRL+F FIND • F5 INSPECT" Style="{StaticResource CaptionText}" VerticalAlignment="Center" HorizontalAlignment="Center" />
+                <TextBlock x:Name="VersionText" Grid.Column="2" Text="v0.1 • STATIC OBSERVATION" Style="{StaticResource CaptionText}" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,16,0" />
             </Grid>
         </Grid>
     </Border>

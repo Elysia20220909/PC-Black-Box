@@ -30,7 +30,7 @@ function Invoke-FloorCheck([string] $DotNet, [string] $Version, [int] $ExpectedE
             throw "Runtime $Version returned $($process.ExitCode), expected $ExpectedExit."
         }
         if ($ExpectedExit -eq 1) {
-            $refusal = "PC_BLACK_BOX_RUNTIME_FLOOR version=$Version minimum=10.0.15 refusing=true"
+            $refusal = "PC_BLACK_BOX_RUNTIME_FLOOR version=$Version minimum=10.0.16 refusing=true"
             if ($stderr.Result.TrimEnd() -cne $refusal -or $stdout.Result.Length -ne 0) {
                 throw "Runtime $Version did not report the expected startup refusal."
             }
@@ -49,5 +49,5 @@ function Invoke-FloorCheck([string] $DotNet, [string] $Version, [int] $ExpectedE
     }
 }
 
-Invoke-FloorCheck $BelowFloorDotNet '10.0.14' 1
-Invoke-FloorCheck $AtFloorDotNet '10.0.15' 0
+Invoke-FloorCheck $BelowFloorDotNet '10.0.15' 1
+Invoke-FloorCheck $AtFloorDotNet '10.0.16' 0
