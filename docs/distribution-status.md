@@ -11,7 +11,7 @@ Checked on 2026-09-10. This is a status record, not a license agreement, legal a
 | 項目 / Item | 確認した状態 / Verified status |
 |---|---|
 | Repository | `Elysia20220909/PC-Black-Box` is public |
-| Published release | `v0.15.0-preview.1` is the current published prerelease. The release pages and tags of `v0.14.0-preview.1` and `v0.13.0-preview.1` remain as earlier prereleases; their ZIP and SHA-256 files were withdrawn from GitHub Releases on 2026-12-27 |
+| Published release | `v0.15.0-preview.1` is the only published prerelease. `v0.14.0-preview.1` and `v0.13.0-preview.1` are no longer published: their ZIP and SHA-256 files were withdrawn from GitHub Releases on 2026-12-27, and their release pages were deleted on 2026-12-31. Their tags remain |
 | Release source | `v0.15.0-preview.1`: `313fc7624661a6711f4c007e5bbb30b6a25bfc1f` on main, built by the release workflow, unsigned. `v0.14.0-preview.1`: `d20a384ededc2703e6c3d9620c5408ddb43317c9` on main, built by the release workflow, unsigned. `v0.13.0-preview.1`: `831eb7fba4e2c7eb0a434d5e3a2240a0ee3a0c97` from PR #19; not merged into main |
 | Documentation base | main 0.12.0, `6e37910e15d646b9590832da3a2ba37fc9008a4c`; application code unchanged since `2278b0feeed7aad47a80624b9f7813c4a61c439f` |
 | Planned name | StillLens; the repository URL, EXE/DLL names, and settings location are unchanged |
@@ -22,9 +22,9 @@ Checked on 2026-09-10. This is a status record, not a license agreement, legal a
 
 The `v0.13.0-preview.1` ZIP was packaged as a PC Black Box owner-review preview before the repository became public. Making the repository public did not update its bundled text or settle its distribution terms. The existing ZIP has not been renamed, rebuilt, or repackaged for StillLens. The `v0.13.0-preview.1` ZIP was withdrawn from GitHub Releases on 2026-12-27.
 
-2026-09-12、所有者の承認を得て[公開リリース本文](https://github.com/Elysia20220909/PC-Black-Box/releases/tag/v0.13.0-preview.1)の文書リンクを訂正しました。利用・配布条件の確認状況とセキュリティ方針は、訂正済みのmainを参照します。利用条件は、旧リンク先と内容が同一であることを確認した公開済みコミット `adee10d92a481516d271cb06261eec20582aa448` に固定しました。本文のリンク先説明も更新していますが、利用条件そのものや既存ZIPへの適用判断は変更していません。
+2026-09-12、所有者の承認を得て `v0.13.0-preview.1` の公開リリース本文（2026-12-31にページごと削除）の文書リンクを訂正しました。利用・配布条件の確認状況とセキュリティ方針は、訂正済みのmainを参照します。利用条件は、旧リンク先と内容が同一であることを確認した公開済みコミット `adee10d92a481516d271cb06261eec20582aa448` に固定しました。本文のリンク先説明も更新していますが、利用条件そのものや既存ZIPへの適用判断は変更していません。
 
-On 2026-09-12, the owner authorized corrections to the document links in the [published release notes](https://github.com/Elysia20220909/PC-Black-Box/releases/tag/v0.13.0-preview.1). The usage/distribution status and security policy now link to the corrected main branch. The application terms are pinned to published commit `adee10d92a481516d271cb06261eec20582aa448`, after confirming that their content matches the previous target. The description of the linked status document was also updated; neither the terms themselves nor the decision about their application to the existing ZIP changed.
+On 2026-09-12, the owner authorized corrections to the document links in the published release notes of `v0.13.0-preview.1`, which were deleted with their page on 2026-12-31. The usage/distribution status and security policy now link to the corrected main branch. The application terms are pinned to published commit `adee10d92a481516d271cb06261eec20582aa448`, after confirming that their content matches the previous target. The description of the linked status document was also updated; neither the terms themselves nor the decision about their application to the existing ZIP changed.
 
 ZIPとSHA-256ファイルは変更していません。GitHub APIで更新前後の添付ファイルID、名前、サイズ、記録されたSHA-256の一致を確認しました。ZIPの再ダウンロード、再梱包、アプリの再テストは行っていません。この更新記録はリリース本文のリンク訂正に限り、ほかの項目の確認日は上記のままです。
 
@@ -34,17 +34,19 @@ The ZIP and SHA-256 file are unchanged. Before/after GitHub API results matched 
 
 On 2026-12-27, at the owner's direction, the ZIP and SHA-256 files of `v0.13.0-preview.1` and `v0.14.0-preview.1` (four files in total) were withdrawn from GitHub Releases. Their release pages, tags, and release notes remain, and a withdrawal note was added to the top of both release notes. Before deletion, the four files' sizes and SHA-256 digests were confirmed to match the GitHub API records, and the owner keeps copies. The `v0.15.0-preview.1` assets were unchanged in ID, size, and SHA-256 before and after the deletion. This update records only the asset withdrawal; the other items retain the check date above.
 
+2026-12-31、所有者の指示で `v0.13.0-preview.1` と `v0.14.0-preview.1` のリリースページを、リリース本文ごとGitHub Releasesから削除しました。タグと、タグが指すソースは残しています。削除前のリリース本文は、取り下げた4ファイルの写しと一緒に所有者が保管しています。`v0.15.0-preview.1` のリリース本文と添付ファイルは変更していません。この記録はリリースページの削除に限り、ほかの項目の確認日は上記のままです。
+
+On 2026-12-31, at the owner's direction, the release pages of `v0.13.0-preview.1` and `v0.14.0-preview.1` were deleted from GitHub Releases together with their release notes. Their tags, and the source those tags point to, remain. The owner keeps the deleted release notes with the copies of the four withdrawn files. The release notes and assets of `v0.15.0-preview.1` were not changed. This update records only the deletion of the release pages; the other items retain the check date above.
+
 ## 本体の条件 / Application terms
 
 本体のソースは[MITライセンス](../LICENSE)で公開しています。商用利用、改変、再配布を含めて、著作権表示と許諾表示を保持する限り許可します。第三者コンポーネントには各自のライセンスが適用され、MITに置き換わるものではありません。
 
 The application source is released under the [MIT License](../LICENSE), which permits use, modification, and redistribution, including commercial use, provided the copyright and permission notices are retained. Third-party components keep their own licenses; MIT does not replace them.
 
-`v0.13.0-preview.1` のZIPは、梱包時の独自条件を同梱したまま、2026-12-27に公開を終了しました。リリース本文には、その独自条件の説明が残っています。本文の差し替えは、別途承認された公開操作で行います。外部からの貢献は[CONTRIBUTING.md](../CONTRIBUTING.md)のとおり、MITライセンスで受け付けます。
+`v0.13.0-preview.1` のZIPは、梱包時の独自条件を同梱したまま、2026-12-27に公開を終了しました。その独自条件を説明していたリリース本文も、2026-12-31にリリースページごと削除しました。外部からの貢献は[CONTRIBUTING.md](../CONTRIBUTING.md)のとおり、MITライセンスで受け付けます。
 
-The `v0.13.0-preview.1` ZIP was withdrawn on 2026-12-27 while still bundling the custom terms it was packaged with. Its release notes still describe those terms. Replacing the release notes requires a separately approved publication step. External contributions are accepted under the MIT License as described in [CONTRIBUTING.md](../CONTRIBUTING.md).
-
-These terms are published on main through PR #20 and are described in the live release notes. They have not been applied to the existing ZIP, and do not retroactively revoke separately granted rights. Application to the existing preview and contribution acceptance terms require separate confirmation.
+The `v0.13.0-preview.1` ZIP was withdrawn on 2026-12-27 while still bundling the custom terms it was packaged with. The release notes that described those terms were deleted with the release page on 2026-12-31. External contributions are accepted under the MIT License as described in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## 試用・一般の不具合の連絡先 / Trial and general bug contact
 
