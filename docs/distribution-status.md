@@ -11,16 +11,16 @@ Checked on 2026-09-10. This is a status record, not a license agreement, legal a
 | 項目 / Item | 確認した状態 / Verified status |
 |---|---|
 | Repository | `Elysia20220909/PC-Black-Box` is public |
-| Published release | `v0.15.0-preview.1` is the current published prerelease. `v0.14.0-preview.1` and `v0.13.0-preview.1` remain published as earlier prereleases |
+| Published release | `v0.15.0-preview.1` is the current published prerelease. The release pages and tags of `v0.14.0-preview.1` and `v0.13.0-preview.1` remain as earlier prereleases; their ZIP and SHA-256 files were withdrawn from GitHub Releases on 2026-12-27 |
 | Release source | `v0.15.0-preview.1`: `313fc7624661a6711f4c007e5bbb30b6a25bfc1f` on main, built by the release workflow, unsigned. `v0.14.0-preview.1`: `d20a384ededc2703e6c3d9620c5408ddb43317c9` on main, built by the release workflow, unsigned. `v0.13.0-preview.1`: `831eb7fba4e2c7eb0a434d5e3a2240a0ee3a0c97` from PR #19; not merged into main |
 | Documentation base | main 0.12.0, `6e37910e15d646b9590832da3a2ba37fc9008a4c`; application code unchanged since `2278b0feeed7aad47a80624b9f7813c4a61c439f` |
 | Planned name | StillLens; the repository URL, EXE/DLL names, and settings location are unchanged |
-| Application license | MIT License on main. It replaced the custom noncommercial terms from PR #20. The existing ZIP still bundles the terms it was packaged with |
+| Application license | MIT License on main. It replaced the custom noncommercial terms from PR #20. The `v0.13.0-preview.1` ZIP bundled the terms it was packaged with; it was withdrawn from GitHub Releases on 2026-12-27 |
 | Reporting channels | Rechecked on 2026-11-22: Discussions is enabled for non-sensitive general questions and GitHub private vulnerability reporting is enabled. Issues remains disabled; the general contact below has unverified delivery. Public channels are not for vulnerabilities or sensitive information |
 
-公開済みZIPはPC Black Box名義の所有者確認用プレビューとして梱包されたものです。その後リポジトリがPublicになりましたが、ZIP内の説明や利用条件を更新したわけではありません。ダウンロード可能という事実と、一般配布の条件が確定したかどうかは区別します。
+`v0.13.0-preview.1` のZIPはPC Black Box名義の所有者確認用プレビューとして梱包されたものです。その後リポジトリがPublicになりましたが、ZIP内の説明や利用条件を更新したわけではありません。ダウンロード可能という事実と、一般配布の条件が確定したかどうかは区別します。このZIPは2026-12-27にGitHub Releasesから取り下げました。
 
-The published ZIP was packaged as a PC Black Box owner-review preview before the repository became public. Making the repository public did not update its bundled text or settle its distribution terms. The existing ZIP has not been renamed, rebuilt, or repackaged for StillLens.
+The `v0.13.0-preview.1` ZIP was packaged as a PC Black Box owner-review preview before the repository became public. Making the repository public did not update its bundled text or settle its distribution terms. The existing ZIP has not been renamed, rebuilt, or repackaged for StillLens. The `v0.13.0-preview.1` ZIP was withdrawn from GitHub Releases on 2026-12-27.
 
 2026-09-12、所有者の承認を得て[公開リリース本文](https://github.com/Elysia20220909/PC-Black-Box/releases/tag/v0.13.0-preview.1)の文書リンクを訂正しました。利用・配布条件の確認状況とセキュリティ方針は、訂正済みのmainを参照します。利用条件は、旧リンク先と内容が同一であることを確認した公開済みコミット `adee10d92a481516d271cb06261eec20582aa448` に固定しました。本文のリンク先説明も更新していますが、利用条件そのものや既存ZIPへの適用判断は変更していません。
 
@@ -30,15 +30,19 @@ ZIPとSHA-256ファイルは変更していません。GitHub APIで更新前後
 
 The ZIP and SHA-256 file are unchanged. Before/after GitHub API results matched for asset IDs, names, sizes, and recorded SHA-256 digests. The ZIP was not downloaded again or repackaged, and the application was not retested. This update records only the release-note link correction; the other items retain the check date above.
 
+2026-12-27、所有者の指示で `v0.13.0-preview.1` と `v0.14.0-preview.1` のZIPとSHA-256ファイル（計4ファイル）をGitHub Releasesから取り下げました。リリースページ、タグ、リリース本文は残し、両方の本文の冒頭に取り下げの追記を加えました。削除前に、4ファイルのサイズとSHA-256がGitHub APIの記録と一致することを確認し、写しを所有者が保管しています。`v0.15.0-preview.1` の添付ファイルは、ID、サイズ、SHA-256とも削除の前後で変わっていません。この記録は添付ファイルの取り下げに限り、ほかの項目の確認日は上記のままです。
+
+On 2026-12-27, at the owner's direction, the ZIP and SHA-256 files of `v0.13.0-preview.1` and `v0.14.0-preview.1` (four files in total) were withdrawn from GitHub Releases. Their release pages, tags, and release notes remain, and a withdrawal note was added to the top of both release notes. Before deletion, the four files' sizes and SHA-256 digests were confirmed to match the GitHub API records, and the owner keeps copies. The `v0.15.0-preview.1` assets were unchanged in ID, size, and SHA-256 before and after the deletion. This update records only the asset withdrawal; the other items retain the check date above.
+
 ## 本体の条件 / Application terms
 
 本体のソースは[MITライセンス](../LICENSE)で公開しています。商用利用、改変、再配布を含めて、著作権表示と許諾表示を保持する限り許可します。第三者コンポーネントには各自のライセンスが適用され、MITに置き換わるものではありません。
 
 The application source is released under the [MIT License](../LICENSE), which permits use, modification, and redistribution, including commercial use, provided the copyright and permission notices are retained. Third-party components keep their own licenses; MIT does not replace them.
 
-公開中の `v0.13.0-preview.1` のZIPとリリース本文には、梱包時の独自条件が残っています。それらの差し替えは、別途承認された公開操作で行います。外部からの貢献は[CONTRIBUTING.md](../CONTRIBUTING.md)のとおり、MITライセンスで受け付けます。
+`v0.13.0-preview.1` のZIPは、梱包時の独自条件を同梱したまま、2026-12-27に公開を終了しました。リリース本文には、その独自条件の説明が残っています。本文の差し替えは、別途承認された公開操作で行います。外部からの貢献は[CONTRIBUTING.md](../CONTRIBUTING.md)のとおり、MITライセンスで受け付けます。
 
-The published `v0.13.0-preview.1` ZIP and release notes still carry the custom terms they were packaged with. Replacing them requires a separately approved publication step. External contributions are accepted under the MIT License as described in [CONTRIBUTING.md](../CONTRIBUTING.md).
+The `v0.13.0-preview.1` ZIP was withdrawn on 2026-12-27 while still bundling the custom terms it was packaged with. Its release notes still describe those terms. Replacing the release notes requires a separately approved publication step. External contributions are accepted under the MIT License as described in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 These terms are published on main through PR #20 and are described in the live release notes. They have not been applied to the existing ZIP, and do not retroactively revoke separately granted rights. Application to the existing preview and contribution acceptance terms require separate confirmation.
 
@@ -52,13 +56,13 @@ This owner-provided address is published on main in [SUPPORT.md](../SUPPORT.md) 
 
 ## 同梱コンポーネント / Included components
 
-この表は公開済み0.13.0-preview.1に対応します。mainの依存関係表ではありません。全文はそのZIP内の `licenses/` と `THIRD-PARTY-NOTICES.txt` にあります。
+この表は0.13.0-preview.1（ZIPは2026-12-27に公開を終了）に対応します。mainの依存関係表ではありません。全文はそのZIP内の `licenses/` と `THIRD-PARTY-NOTICES.txt` にあります。
 
-This table describes the published 0.13.0-preview.1, not main's dependency set. Its full texts are in the ZIP's `licenses/` directory and `THIRD-PARTY-NOTICES.txt`.
+This table describes 0.13.0-preview.1 (ZIP withdrawn on 2026-12-27), not main's dependency set. Its full texts are in the ZIP's `licenses/` directory and `THIRD-PARTY-NOTICES.txt`.
 
-2026-11-29に確認した公開済み0.14.0-preview.1のZIPは、OpenMcdf 3.4.0と、Microsoft.Windows.SDK.NET.Ref 10.0.17763.57由来の上表と同じ2つのSDK DLLを同梱しています。そのZIPの `THIRD-PARTY-NOTICES.md` はOpenMcdfだけを記載し、`licenses/` ディレクトリはありません。apphostの元パッケージの版は未確認です。現在のmainの記載は[THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)を参照してください。
+2026-11-29に確認した0.14.0-preview.1のZIP（2026-12-27に公開を終了）は、OpenMcdf 3.4.0と、Microsoft.Windows.SDK.NET.Ref 10.0.17763.57由来の上表と同じ2つのSDK DLLを同梱しています。そのZIPの `THIRD-PARTY-NOTICES.md` はOpenMcdfだけを記載し、`licenses/` ディレクトリはありません。apphostの元パッケージの版は未確認です。現在のmainの記載は[THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)を参照してください。
 
-Checked on 2026-11-29: the published 0.14.0-preview.1 ZIP bundles OpenMcdf 3.4.0 and the same two SDK DLLs as the table, from Microsoft.Windows.SDK.NET.Ref 10.0.17763.57. Its `THIRD-PARTY-NOTICES.md` lists only OpenMcdf, and it has no `licenses/` directory. The apphost's source package version has not been verified. See [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) for main.
+Checked on 2026-11-29: the 0.14.0-preview.1 ZIP (withdrawn on 2026-12-27) bundles OpenMcdf 3.4.0 and the same two SDK DLLs as the table, from Microsoft.Windows.SDK.NET.Ref 10.0.17763.57. Its `THIRD-PARTY-NOTICES.md` lists only OpenMcdf, and it has no `licenses/` directory. The apphost's source package version has not been verified. See [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) for main.
 
 2026-12-26に確認した公開済み0.15.0-preview.1のZIPは、OpenMcdf 3.4.0と、Microsoft.Windows.SDK.NET.Ref 10.0.17763.87由来の `Microsoft.Windows.SDK.NET.dll` と `WinRT.Runtime.dll` を同梱しています。この3つのDLLは、各パッケージ内のファイルとバイト単位で一致しました。`PC Black Box.exe` は、Microsoft.NETCore.App.Host.win-x64 10.0.16のapphostに本体のDLL名とWindowsリソースを書き込んだものです。そのZIPの `THIRD-PARTY-NOTICES.md` は、これらをすべて記載しています。SDK DLLの受領者同意は未解決のままです。
 
