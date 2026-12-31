@@ -49,11 +49,11 @@ The EXE and DLLs in this build carry no Authenticode signature, so SmartScreen s
 
 ## Basic use
 
-- Select a file or folder and choose `INSPECT`.
-- Read findings and completeness in `OVERVIEW`, then examine evidence in `FILES`.
-- Use `REPORT` to save Markdown / JSON locally if needed. Press `Esc` to stop.
+- Select a file or folder and choose `Inspect` (`F5`).
+- Read the verdict, 5-aspect completeness meter, and key findings in `Overview`, then search or filter (`All`, `High`, `Review`, `Low`, `Clear`, `Incomplete`) to examine evidence in `Files`.
+- Switch between Markdown and JSON previews in `Report`, search in-context (`Ctrl+F`), and save locally if needed. Press `Esc` to cancel a running scan or close drawers/search.
 
-Use `JA / EN` to switch languages. Settings remain in `%LOCALAPPDATA%\PCBlackBox\settings.json`. See the [detailed controls and shortcuts](docs/reference-main.en.md#basic-use).
+Use `Text: Small` in the title bar to cycle text sizes (Standard / Small / Smallest) and `日本語` / `English` (`Alt+L`) to switch languages. The published `v0.15.0-preview.1` still uses the earlier window layout without the text-size toggle, `Incomplete` filter, or in-report search. Settings remain in `%LOCALAPPDATA%\PCBlackBox\settings.json`. See the [historical 0.12.0 reference](docs/reference-main.en.md#basic-use) for the older baseline.
 
 The target and report are not sent automatically. Reports can nevertheless contain file names, origin hosts, hashes, and strings stored inside the target. Review them before sharing. Opening a copied lookup URL in a browser discloses the hash to the external service; clipboard history and synchronization also depend on Windows settings.
 

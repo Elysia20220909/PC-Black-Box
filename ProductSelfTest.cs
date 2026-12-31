@@ -195,6 +195,7 @@ internal static partial class ProductSelfTest
             Require(TestPrefixedZip64IsRecognized(), ref checks);
             Require(TestPrefixedExtendedZip64IsRecognized(), ref checks);
             Require(TestCanceledInspectionReadsNothing(), ref checks);
+            CheckUiContracts(ref checks);
             return new ProductSelfTestResult(true, checks);
         }
         catch
