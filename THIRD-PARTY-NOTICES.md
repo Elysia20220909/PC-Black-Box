@@ -27,7 +27,7 @@ SDK used for the build. Check the product `deps.json` of the build actually dist
 - Package for current main builds: [Microsoft.Windows.SDK.NET.Ref 10.0.17763.87](https://www.nuget.org/packages/Microsoft.Windows.SDK.NET.Ref/10.0.17763.87),
   resolved by the .NET 11.0.101 SDK. It carries `Microsoft.Windows.SDK.NET.dll` 10.0.17763.86 and
   `WinRT.Runtime.dll` 2.3.1.54291.
-- The published 0.14.0-preview.1 ZIP was built with an earlier SDK. Its `deps.json` names
+- The withdrawn 0.14.0-preview.1 ZIP was built with an earlier SDK. Its `deps.json` names
   Microsoft.Windows.SDK.NET.Ref 10.0.17763.57 (`Microsoft.Windows.SDK.NET.dll` 10.0.17763.55,
   `WinRT.Runtime.dll` 2.2.0.48161), and the notice bundled in that ZIP lists only OpenMcdf.
 - License as published by the package: its nuspec declares `licenseUrl`
@@ -63,7 +63,7 @@ and does not contain the .NET Desktop Runtime.
   [`src/runtime/THIRD-PARTY-NOTICES.TXT`](https://github.com/dotnet/dotnet/blob/70751fcf866e05a69b085a8d9e233b5da81aef80/src/runtime/THIRD-PARTY-NOTICES.TXT)
   at the same commit. That file covers the whole .NET runtime. Which of its components are compiled into
   the apphost has not been determined, and the release ZIP does not bundle it.
-- The source package version of the apphost in the published 0.14.0-preview.1 ZIP has not been verified,
+- The source package version of the apphost in the withdrawn 0.14.0-preview.1 ZIP has not been verified,
   and the notice bundled in that ZIP lists only OpenMcdf.
 
 ```text
